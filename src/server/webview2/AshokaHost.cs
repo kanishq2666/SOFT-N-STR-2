@@ -51,7 +51,7 @@ namespace AshokaBroadcastHost
         private const uint ES_DISPLAY_REQUIRED = 0x00000002;
         private const uint ES_AWAYMODE_REQUIRED = 0x00000040;
 
-        private const string StudioTitle = "ASHOKA MSO PLAYLIST 5.0 PRO";
+        private const string StudioTitle = "Ashoka Playout";
         private const string BackendHealthUrl = "http://127.0.0.1:38550/api/health";
         private const string WebView2BootstrapperUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
@@ -112,7 +112,7 @@ namespace AshokaBroadcastHost
                 bool createdNew = false;
                 try
                 {
-                    studioMutex = new Mutex(true, "Local\\Ashoka_MSO_Playlist_Studio_Win32", out createdNew);
+                    studioMutex = new Mutex(true, "Local\\AshokaPlayout_Studio_Win32", out createdNew);
                 }
                 catch
                 {
@@ -128,7 +128,7 @@ namespace AshokaBroadcastHost
                     // Previous instance had no visible window (zombie/headless) — clean it up and launch immediately
                     KillStaleHeadlessStudioProcesses();
                     try { if (studioMutex != null) { studioMutex.Dispose(); studioMutex = null; } } catch { }
-                    try { studioMutex = new Mutex(true, "Local\\Ashoka_MSO_Playlist_Studio_Win32", out createdNew); } catch { }
+                    try { studioMutex = new Mutex(true, "Local\\AshokaPlayout_Studio_Win32", out createdNew); } catch { }
                 }
             }
 
@@ -439,7 +439,7 @@ namespace AshokaBroadcastHost
                 {
                     if (!_isOutputMode)
                     {
-                        showEmergencyNotice("ASHOKA CABLE TV PLAYOUT\r\nStarting Broadcast Engine...");
+                        showEmergencyNotice("ASHOKA PLAYOUT\r\nStarting Broadcast Engine...");
                     }
                     navRetryTimer.Start();
                 }
@@ -869,7 +869,7 @@ namespace AshokaBroadcastHost
                     catch { }
                     if (!IsBackendHealthy())
                     {
-                        showEmergencyNotice("ASHOKA CABLE TV PLAYOUT\r\nStarting Broadcast Engine...");
+                        showEmergencyNotice("ASHOKA PLAYOUT\r\nStarting Broadcast Engine...");
                     }
                 }
 
@@ -1175,7 +1175,7 @@ namespace AshokaBroadcastHost
             if (_isOutputMode)
             {
                 Rectangle bounds = ResolveOutputBounds();
-                form.Text = "ASHOKA DISPLAY " + _displayIndex + " OUTPUT";
+                form.Text = "Ashoka Playout Display " + _displayIndex;
                 form.FormBorderStyle = FormBorderStyle.None;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Bounds = bounds;

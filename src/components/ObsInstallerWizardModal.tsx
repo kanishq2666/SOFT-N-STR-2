@@ -103,7 +103,7 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
               className="w-6 h-6 rounded border border-amber-400/40 p-0.5"
             />
             <span className="font-mono font-bold text-xs text-amber-400 tracking-wide uppercase">
-              Ashoka MSO Playlist — Windows Native Software Wizard
+              Ashoka Playout — Windows Native Software Wizard
             </span>
           </div>
 
@@ -150,10 +150,10 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                 <img src="/assets/ashoka-icon.svg" alt="Ashoka" className="w-full h-full" />
               </div>
               <h2 className="font-black text-sm text-amber-400 tracking-wider">
-                ASHOKA MSO PLAYLIST
+                ASHOKA PLAYOUT
               </h2>
               <span className="text-[10px] text-slate-400 font-mono mb-6">
-                v5.0.0 Setup Wizard
+                Ashoka Media Tech
               </span>
 
               <div className="w-full flex flex-col gap-1.5 text-left text-xs font-mono">
@@ -220,10 +220,10 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                 <div className="space-y-3.5">
                   <div>
                     <h3 className="text-lg font-black text-white">
-                      Welcome to the Ashoka MSO Playlist 5.0.0 Setup Wizard
+                      Welcome to the Ashoka Playout 5.0.0 Setup Wizard
                     </h3>
                     <p className="text-xs text-slate-300 leading-relaxed mt-1">
-                      This wizard builds and distributes the native <b>Windows Setup.exe</b> installer for Ashoka MSO Playlist, complete with our custom Ashoka icon, OBS Studio-style installer wizard, and complete clean uninstaller.
+                      This wizard builds and distributes the native <b>Windows Setup.exe</b> installer for Ashoka Playout, complete with our custom Ashoka icon, OBS Studio-style installer wizard, and complete clean uninstaller.
                     </p>
                   </div>
 
@@ -331,10 +331,10 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                   </p>
                   <div className="h-44 overflow-y-auto bg-[#090d16] border border-[#1f293d] p-3 rounded text-[11px] text-slate-300 font-mono leading-relaxed space-y-2">
                     <p className="text-amber-400 font-bold">
-                      ASHOKA DIGITAL BROADCAST SYSTEMS (ASHOKA CABLE TV NETWORK)
+                      ASHOKA MEDIA TECH (ASHOKA PLAYOUT)
                     </p>
                     <p>
-                      1. GRANT OF LICENSE: Ashoka Digital Broadcast Systems grants you the right to
+                      1. GRANT OF LICENSE: Ashoka Media Tech grants you the right to
                       run this broadcast studio software on any Windows system offline and online.
                     </p>
                     <p>
@@ -436,7 +436,7 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
               {step === 4 && (
                 <div className="space-y-4">
                   <h3 className="text-base font-black text-white">
-                    Installing Ashoka MSO Playlist
+                    Installing Ashoka Playout
                   </h3>
                   <p className="text-xs text-slate-400">
                     Please wait while the installation wizard configures the system...
@@ -454,7 +454,7 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                     <div>[SETUP] Extracting Ashoka_MSO_Playlist.exe standalone launcher...</div>
                     <div>[SETUP] Writing local offline HTTP playout server (offline_backend.ps1)...</div>
                     <div>[SETUP] Deploying Ruffle SWF WebAssembly runtime...</div>
-                    <div>[SETUP] Creating Desktop Shortcut: Ashoka MSO Playlist.lnk...</div>
+                    <div>[SETUP] Creating Desktop Shortcut: Ashoka Playout.lnk...</div>
                     <div>[SETUP] Writing Windows Registry uninstaller entries...</div>
                     <div>[SETUP] Registering Uninstall.exe in Add/Remove Programs...</div>
                     <div className="text-white font-bold">
@@ -468,10 +468,10 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
               {step === 5 && (
                 <div className="space-y-4">
                   <h3 className="text-lg font-black text-emerald-400">
-                    Completing the Ashoka MSO Playlist Setup Wizard
+                    Completing the Ashoka Playout Setup Wizard
                   </h3>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Ashoka MSO Playlist 5.0.0 has been installed on your computer.
+                    Ashoka Playout 5.0.0 has been installed on your computer.
                     You can launch it directly in full screen mode, or run the standalone
                     Setup.exe offline installer at any time.
                   </p>
@@ -484,7 +484,7 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                         onChange={(e) => setAutoLaunchFullscreen(e.target.checked)}
                         className="accent-emerald-500 rounded"
                       />
-                      <span>Launch Ashoka MSO Playlist Studio in FULL SCREEN now</span>
+                      <span>Launch Ashoka Playout Studio in FULL SCREEN now</span>
                     </label>
 
                     <div className="text-[11px] text-slate-400 pl-5">
@@ -515,7 +515,7 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
               {/* Bottom Buttons */}
               <div className="flex items-center justify-between pt-4 border-t border-[#1f293d] mt-4">
                 <span className="text-[11px] font-mono text-slate-500">
-                  Ashoka Digital Broadcast Systems
+                  Ashoka Media Tech
                 </span>
 
                 <div className="flex items-center gap-2">
@@ -602,10 +602,10 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                 <div className="space-y-4">
                   <h3 className="text-base font-black text-white flex items-center gap-2">
                     <AlertTriangle className="w-5 h-5 text-amber-400" />
-                    <span>Uninstall Ashoka MSO Playlist 5.0.0</span>
+                    <span>Uninstall Ashoka Playout 5.0.0</span>
                   </h3>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    This wizard will cleanly remove Ashoka MSO Playlist and all registered shortcuts
+                    This wizard will cleanly remove Ashoka Playout and all registered shortcuts
                     from your computer.
                   </p>
 
@@ -647,7 +647,7 @@ export const ObsInstallerWizardModal: React.FC<ObsInstallerWizardModalProps> = (
                 <div className="space-y-4">
                   <h3 className="text-base font-black text-emerald-400 flex items-center gap-2">
                     <Check className="w-5 h-5 text-emerald-400" />
-                    <span>Ashoka MSO Playlist Successfully Removed</span>
+                    <span>Ashoka Playout Successfully Removed</span>
                   </h3>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     The uninstaller has successfully removed shortcuts, background services,

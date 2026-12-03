@@ -43,11 +43,13 @@ import type {
   NewsCardCgLayerType,
   NewsCardCustomCgTemplate,
   NewsCardItem,
+  NewsCardTextEffect,
   NewsCardVectorPattern,
   TVChannel,
 } from '../types/playout';
 import {
   NEWS_CARD_6_COLOR_PRESETS,
+  NEWS_CARD_TEXT_EFFECTS,
   NEWS_CARD_VECTOR_PATTERNS,
   createDefaultNewsCard,
   createStarterCustomCgTemplates,
@@ -61,15 +63,25 @@ import {
 } from '../utils/newsCardEngine';
 import { useSystemFonts } from '../utils/systemFonts';
 import { liveSceneCompositor } from '../services/liveSceneCompositor';
-import { ALL_CG_MEDIA_ACCEPT, ALL_VIDEO_AND_SWF_ACCEPT } from '../services/swfEngine';
+import { saveMediaToOfflineVault } from '../services/offlineMediaVault';
+import {
+  ALL_CG_MEDIA_ACCEPT,
+  ALL_VIDEO_AND_SWF_ACCEPT,
+  uploadMediaFileToBackend,
+} from '../services/swfEngine';
 import { videoGenerator } from '../services/videoGenerator';
 
 interface NewsCardCgMakerModalProps {
   channel: TVChannel;
   selectedCard: NewsCardItem | null;
+  initialTemplate?: NewsCardCustomCgTemplate | null;
   activeLiveStream?: MediaStream | null;
   channelLogoUrl: string;
-  onApplyToNewsCard: (template: NewsCardCustomCgTemplate, autoPlayNow?: boolean) => void;
+  onApplyToNewsCard: (
+    template: NewsCardCustomCgTemplate,
+    autoPlayNow?: boolean,
+    keepModalOpen?: boolean
+  ) => void;
   onTemplateSaved?: (
     template: NewsCardCustomCgTemplate,
     allTemplates: NewsCardCustomCgTemplate[]
@@ -115,20 +127,13 @@ const BINDING_OPTIONS: Array<{ value: NewsCardCgLayerBinding; label: string }> =
 
 async function uploadCgAssetFile(file: File): Promise<string> {
   const blobUrl = URL.createObjectURL(file);
+  if (file.size <= 50 * 1024 * 1024) {
+    saveMediaToOfflineVault(file).catch(() => {});
+  }
   try {
-    const resp = await fetch(`/api/media/upload?name=${encodeURIComponent(file.name)}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': file.type || 'application/octet-stream',
-        'X-File-Name': encodeURIComponent(file.name),
-      },
-      body: file,
-    });
-    if (resp.ok) {
-      const data = await resp.json().catch(() => null);
-      if (data?.url && typeof data.url === 'string') {
-        return data.url;
-      }
+    const uploaded = await uploadMediaFileToBackend(file);
+    if (uploaded?.url && typeof uploaded.url === 'string') {
+      return uploaded.url;
     }
   } catch {}
   return blobUrl;
@@ -384,6 +389,7 @@ function createLayerDefaults(
 
 export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
   selectedCard,
+  initialTemplate,
   activeLiveStream,
   channelLogoUrl,
   onApplyToNewsCard,
@@ -397,11 +403,14 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
   );
 
   const initialDraft = useMemo<NewsCardCustomCgTemplate>(() => {
+    if (initialTemplate) {
+      return JSON.parse(JSON.stringify(initialTemplate));
+    }
     if (selectedCard?.template === 'custom_cg' && selectedCard.customCgTemplate) {
       return JSON.parse(JSON.stringify(selectedCard.customCgTemplate));
     }
     return JSON.parse(JSON.stringify(starters[0]));
-  }, [selectedCard, starters]);
+  }, [initialTemplate, selectedCard, starters]);
 
   const [templates, setTemplates] = useState<NewsCardCustomCgTemplate[]>(() =>
     mergeNewsCgTemplateLists(loadLocalSavedNewsCgTemplates(), [], starters)
@@ -414,6 +423,35 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
   const [animEpoch, setAnimEpoch] = useState(() => Date.now());
   const [statusMsg, setStatusMsg] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const draftRef = useRef<NewsCardCustomCgTemplate>(initialDraft);
+  const appliedTemplateIdRef = useRef<string | null>(
+    selectedCard?.template === 'custom_cg' && selectedCard?.customCgTemplateId === initialDraft.id
+      ? initialDraft.id
+      : null
+  );
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  useEffect(() => {
+    if (!initialTemplate) return;
+    const cloned: NewsCardCustomCgTemplate = JSON.parse(JSON.stringify(initialTemplate));
+    const isSameTpl = draftRef.current?.id === cloned.id;
+    setDraft(cloned);
+    draftRef.current = cloned;
+    setSelectedLayerId((prevId) =>
+      isSameTpl && cloned.layers.some((l) => l.id === prevId)
+        ? prevId
+        : cloned.layers[cloned.layers.length - 1]?.id || ''
+    );
+    appliedTemplateIdRef.current =
+      selectedCard?.template === 'custom_cg' && selectedCard?.customCgTemplateId === cloned.id
+        ? cloned.id
+        : null;
+    if (!isSameTpl) {
+      setAnimEpoch(Date.now());
+    }
+  }, [initialTemplate]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
@@ -556,12 +594,16 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
           ? getImage(resolved.secondaryServerUrl || resolved.secondaryUrl)
           : null;
 
+      const usesChromaCam =
+        draft.layers.some((l) => l.type === 'camera' && l.visible !== false && l.useChromaScene) ||
+        Boolean(selectedCard?.cameraUseChromaScene);
+      const chromaLiveCanvas = usesChromaCam ? liveSceneCompositor.getLiveCanvas() : null;
+
       renderNewsCardFrame(ctx, previewCard, 0, 0, canvas.width, canvas.height, ts, {
         videoElement: previewVideoRef.current,
         cameraVideoElement: previewCamRef.current,
-        cameraCanvas: draft.layers.some((l) => l.type === 'camera' && l.useChromaScene)
-          ? liveSceneCompositor.getLiveCanvas()
-          : null,
+        cameraCanvas: chromaLiveCanvas,
+        fallbackCanvas: chromaLiveCanvas,
         imageElement: primaryImg,
         secondaryImageElement: secImg,
         getImage,
@@ -619,10 +661,14 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
   }, []);
 
   const updateLayer = (id: string, patch: Partial<NewsCardCgLayer>) => {
-    setDraft((prev) => ({
-      ...prev,
-      layers: prev.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)),
-    }));
+    setDraft((prev) => {
+      const next = {
+        ...prev,
+        layers: prev.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+      };
+      draftRef.current = next;
+      return next;
+    });
   };
 
   const handleAddLayer = (type: NewsCardCgLayerType) => {
@@ -914,12 +960,29 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
           const f = e.target.files?.[0];
           e.target.value = '';
           if (!f || !selectedLayer) return;
-          const url = await uploadCgAssetFile(f);
-          updateLayer(selectedLayer.id, {
-            mediaUrl: url,
-            serverUrl: url.startsWith('/uploads/') ? url : '',
+          const targetLayerId = selectedLayer.id;
+          const instantBlob = URL.createObjectURL(f);
+          updateLayer(targetLayerId, {
+            mediaUrl: instantBlob,
+            serverUrl: '',
             fileName: f.name,
           });
+          const url = await uploadCgAssetFile(f);
+          const resolvedSrv = url.startsWith('/uploads/') ? url : '';
+          const curDraft = draftRef.current;
+          const nextDraft: NewsCardCustomCgTemplate = {
+            ...curDraft,
+            layers: curDraft.layers.map((l) =>
+              l.id === targetLayerId
+                ? { ...l, mediaUrl: l.mediaUrl || url, serverUrl: resolvedSrv, fileName: f.name }
+                : l
+            ),
+          };
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
+          if (resolvedSrv && appliedTemplateIdRef.current === nextDraft.id) {
+            onApplyToNewsCard(nextDraft, false, true);
+          }
         }}
       />
       <input
@@ -940,11 +1003,21 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
           });
           setStatusMsg(`Uploading "${f.name}" to video box...`);
           const url = await uploadCgAssetFile(f);
-          updateLayer(targetLayerId, {
-            mediaUrl: url,
-            serverUrl: url.startsWith('/uploads/') ? url : '',
-            fileName: f.name,
-          });
+          const resolvedSrv = url.startsWith('/uploads/') ? url : '';
+          const curDraft = draftRef.current;
+          const nextDraft: NewsCardCustomCgTemplate = {
+            ...curDraft,
+            layers: curDraft.layers.map((l) =>
+              l.id === targetLayerId
+                ? { ...l, mediaUrl: l.mediaUrl || url, serverUrl: resolvedSrv, fileName: f.name }
+                : l
+            ),
+          };
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
+          if (resolvedSrv && appliedTemplateIdRef.current === nextDraft.id) {
+            onApplyToNewsCard(nextDraft, false, true);
+          }
           setStatusMsg(`Loaded "${f.name}" in video box.`);
         }}
       />
@@ -985,25 +1058,43 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
           const f = e.target.files?.[0];
           e.target.value = '';
           if (!f || !selectedLayer) return;
-          const url = await uploadCgAssetFile(f);
-          updateLayer(selectedLayer.id, {
-            mediaUrl: url,
-            serverUrl: url.startsWith('/uploads/') ? url : '',
+          const targetLayerId = selectedLayer.id;
+          const instantBlob = URL.createObjectURL(f);
+          updateLayer(targetLayerId, {
+            mediaUrl: instantBlob,
+            serverUrl: '',
             fileName: f.name,
           });
+          const url = await uploadCgAssetFile(f);
+          const resolvedSrv = url.startsWith('/uploads/') ? url : '';
+          const curDraft = draftRef.current;
+          const nextDraft: NewsCardCustomCgTemplate = {
+            ...curDraft,
+            layers: curDraft.layers.map((l) =>
+              l.id === targetLayerId
+                ? { ...l, mediaUrl: l.mediaUrl || url, serverUrl: resolvedSrv, fileName: f.name }
+                : l
+            ),
+          };
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
+          if (resolvedSrv && appliedTemplateIdRef.current === nextDraft.id) {
+            onApplyToNewsCard(nextDraft, false, true);
+          }
         }}
       />
       <video
         ref={previewVideoRef}
-        className="fixed -left-[9999px] top-0 w-16 h-9 opacity-0 pointer-events-none"
+        className="fixed bottom-0 right-0 w-16 h-9 opacity-1 pointer-events-none -z-10"
         playsInline
         muted
         loop
         autoPlay
+        crossOrigin="anonymous"
       />
       <video
         ref={previewCamRef}
-        className="fixed -left-[9999px] top-0 w-16 h-9 opacity-0 pointer-events-none"
+        className="fixed bottom-0 right-16 w-16 h-9 opacity-1 pointer-events-none -z-10"
         playsInline
         muted
         autoPlay
@@ -1106,7 +1197,21 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
           )}
           <button
             type="button"
-            onClick={() => onApplyToNewsCard(draft, false)}
+            onClick={() => {
+              const savedRecord: NewsCardCustomCgTemplate = {
+                ...draft,
+                id:
+                  String(draft.id || '').trim() ||
+                  `cg_tpl_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                name: String(draft.name || '').trim() || 'Custom News CG',
+                isDefault: false,
+                createdAt: draft.createdAt || new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              appliedTemplateIdRef.current = savedRecord.id;
+              void persistTemplateToSystem(savedRecord, 'Loaded & saved to News Card');
+              onApplyToNewsCard(savedRecord, false);
+            }}
             className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold flex items-center gap-1 cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
@@ -1114,7 +1219,21 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onApplyToNewsCard(draft, true)}
+            onClick={() => {
+              const savedRecord: NewsCardCustomCgTemplate = {
+                ...draft,
+                id:
+                  String(draft.id || '').trim() ||
+                  `cg_tpl_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                name: String(draft.name || '').trim() || 'Custom News CG',
+                isDefault: false,
+                createdAt: draft.createdAt || new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              appliedTemplateIdRef.current = savedRecord.id;
+              void persistTemplateToSystem(savedRecord, 'Loaded & aired to News Card');
+              onApplyToNewsCard(savedRecord, true);
+            }}
             className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
@@ -1186,7 +1305,10 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
                       <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
-                          onClick={() => onApplyToNewsCard(tpl, false)}
+                          onClick={() => {
+                            appliedTemplateIdRef.current = tpl.id;
+                            onApplyToNewsCard(tpl, false);
+                          }}
                           className="px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-black text-[10px] font-bold cursor-pointer"
                           title="Use Template in News Card Playout"
                         >
@@ -1626,7 +1748,7 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
               </div>
 
               {/* Colors */}
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1.5">
                 <label className="flex flex-col gap-0.5 text-slate-400">
                   <span>Fill 1</span>
                   <input
@@ -1667,7 +1789,7 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
                   />
                 </label>
                 <label className="flex flex-col gap-0.5 text-slate-400">
-                  <span>Text Color</span>
+                  <span>Text 1</span>
                   <input
                     type="color"
                     value={selectedLayer.textColor || '#ffffff'}
@@ -1675,7 +1797,78 @@ export const NewsCardCgMakerModal: React.FC<NewsCardCgMakerModalProps> = ({
                     className="w-full h-7 rounded bg-transparent cursor-pointer"
                   />
                 </label>
+                <label className="flex flex-col gap-0.5 text-slate-400">
+                  <span>Text 2</span>
+                  <input
+                    type="color"
+                    value={selectedLayer.textColor2 || selectedLayer.textColor || '#facc15'}
+                    onChange={(e) => updateLayer(selectedLayer.id, { textColor2: e.target.value })}
+                    className="w-full h-7 rounded bg-transparent cursor-pointer"
+                  />
+                </label>
               </div>
+
+              {(selectedLayer.type === 'text' ||
+                selectedLayer.type === 'breaking_headline' ||
+                selectedLayer.type === 'flash_box') && (
+                <div className="grid grid-cols-2 gap-1.5 items-end pt-1">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] text-slate-400">Box Background</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            showBgBox: true,
+                            transparentTextOnly: false,
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          selectedLayer.showBgBox !== false && !selectedLayer.transparentTextOnly
+                            ? 'bg-emerald-600 border-emerald-400 text-white'
+                            : 'bg-[#050811] border-[#273759] text-slate-300'
+                        }`}
+                      >
+                        With Box
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateLayer(selectedLayer.id, {
+                            showBgBox: false,
+                            transparentTextOnly: true,
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          selectedLayer.showBgBox === false || selectedLayer.transparentTextOnly
+                            ? 'bg-amber-500 border-amber-300 text-black'
+                            : 'bg-[#050811] border-[#273759] text-slate-300'
+                        }`}
+                      >
+                        Transparent
+                      </button>
+                    </div>
+                  </div>
+                  <label className="flex flex-col gap-0.5 text-slate-400">
+                    <span>Text Effect</span>
+                    <select
+                      value={selectedLayer.textEffect || 'glitter_shine'}
+                      onChange={(e) =>
+                        updateLayer(selectedLayer.id, {
+                          textEffect: e.target.value as NewsCardTextEffect,
+                        })
+                      }
+                      className="bg-[#050811] border border-[#273759] rounded px-1.5 py-1 text-xs text-white"
+                    >
+                      {NEWS_CARD_TEXT_EFFECTS.map((ef) => (
+                        <option key={ef.id} value={ef.id}>
+                          {ef.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
 
               {/* Playout Data Binding + Text Controls */}
               {(selectedLayer.type === 'text' ||

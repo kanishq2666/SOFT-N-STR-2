@@ -6,7 +6,7 @@ import { DEFAULT_BACK_IN_TIMER_CONFIG } from '../components/BackInTimerEditorMod
 export const INITIAL_CHANNELS: TVChannel[] = [
   {
     id: 1,
-    name: 'Ashoka Cable TV Playout',
+    name: 'Ashoka Playout',
     callSign: 'ASHOKA-HD',
     frequency: 'CH 01 • MASTER PLAYOUT',
     genre: 'News',

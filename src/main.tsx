@@ -24,7 +24,7 @@ class RootErrorBoundary extends Component<{children: ReactNode}, RootBoundarySta
       return (
         <div className="min-h-screen w-screen bg-[#06080e] text-slate-100 flex flex-col items-center justify-center p-6 gap-4 font-sans">
           <div className="text-lg font-extrabold tracking-wider text-amber-400">
-            ASHOKA CABLE TV PLAYOUT
+            ASHOKA PLAYOUT
           </div>
           <div className="text-sm text-slate-300 max-w-md text-center">
             Broadcast view encountered a temporary issue and paused safely ({this.state.message}).

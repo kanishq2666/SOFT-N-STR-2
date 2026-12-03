@@ -774,7 +774,7 @@ export const CGGraphicsEditor: React.FC<CGGraphicsEditorProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xs sm:text-sm font-black tracking-wider text-white uppercase">
-                ASHOKA MSO PLAYLIST • TOP &amp; BOTTOM CG GRAPHICS STUDIO
+                ASHOKA PLAYOUT • TOP &amp; BOTTOM CG GRAPHICS STUDIO
               </h2>
               <span className="text-[10px] bg-red-950/90 text-red-300 px-2 py-0.5 rounded border border-red-800 font-bold">
                 VIDEOS: FULL DURATION • IMAGES: FIXED SECONDS

@@ -21,11 +21,16 @@ export const NEWS_BANNER_BG_EFFECTS: Array<{ value: NewsBannerBgEffect; label: s
 ];
 
 export const NEWS_BANNER_TEXT_EFFECTS: Array<{ value: NewsBannerTextEffect; label: string }> = [
-  { value: 'flash', label: 'flash' },
-  { value: 'pulse', label: 'pulse' },
-  { value: 'glow', label: 'glow' },
-  { value: 'bounce', label: 'bounce' },
-  { value: 'none', label: 'none' },
+  { value: 'flash', label: 'Flash' },
+  { value: 'pulse', label: 'Pulse' },
+  { value: 'glow', label: 'Glow' },
+  { value: 'bounce', label: 'Bounce' },
+  { value: 'gradient', label: '2-Color Gradient' },
+  { value: 'outline', label: 'Bold Outline' },
+  { value: 'shimmer', label: 'Metallic Shimmer' },
+  { value: 'wave', label: 'Wave Motion' },
+  { value: 'zoom', label: 'Zoom Pop' },
+  { value: 'none', label: 'None (Clean)' },
 ];
 
 export const NEWS_BANNER_TRANSITIONS: Array<{ value: NewsBannerTransition; label: string }> = [
@@ -465,15 +470,83 @@ function getFlashMeasureCtx(): CanvasRenderingContext2D | null {
   return flashMeasureCtx;
 }
 
+function applyTextFillAndOutline(
+  ctx: CanvasRenderingContext2D,
+  txt: string,
+  xPos: number,
+  yPos: number,
+  font: string,
+  textColor: string,
+  textColor2: string | undefined,
+  maxTextW: number | undefined,
+  opts: {
+    strokeColor?: string;
+    shadowColor?: string;
+    transparentBg?: boolean;
+    outlineEffect?: boolean;
+    gradientTopY: number;
+    gradientBotY: number;
+    shadowDx?: number;
+    shadowDy?: number;
+    lineWidthPx?: number;
+  }
+) {
+  ctx.font = font;
+  const sDx = opts.shadowDx ?? 1.5;
+  const sDy = opts.shadowDy ?? 2;
+  const needStroke = Boolean(opts.strokeColor) || Boolean(opts.transparentBg) || Boolean(opts.outlineEffect);
+  const shCol =
+    opts.shadowColor ||
+    (opts.transparentBg ? 'rgba(0,0,0,0.88)' : 'rgba(0,0,0,0.54)');
+
+  // Drop shadow pass (multi-offset for transparent mode so text reads cleanly on bright live video)
+  ctx.fillStyle = shCol;
+  if (maxTextW !== undefined) {
+    ctx.fillText(txt, xPos + sDx, yPos + sDy, maxTextW);
+  } else {
+    ctx.fillText(txt, xPos + sDx, yPos + sDy);
+  }
+
+  if (needStroke) {
+    ctx.strokeStyle = opts.strokeColor || 'rgba(0,0,0,0.92)';
+    ctx.lineWidth = Math.max(2, opts.lineWidthPx ?? (opts.transparentBg ? 4.5 : 3));
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    if (maxTextW !== undefined) {
+      ctx.strokeText(txt, xPos, yPos, maxTextW);
+    } else {
+      ctx.strokeText(txt, xPos, yPos);
+    }
+  }
+
+  const col2 = (textColor2 || '').trim();
+  if (col2 && col2.toLowerCase() !== textColor.toLowerCase()) {
+    const grad = ctx.createLinearGradient(0, opts.gradientTopY, 0, opts.gradientBotY);
+    grad.addColorStop(0, textColor);
+    grad.addColorStop(1, col2);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = textColor;
+  }
+  if (maxTextW !== undefined) {
+    ctx.fillText(txt, xPos, yPos, maxTextW);
+  } else {
+    ctx.fillText(txt, xPos, yPos);
+  }
+}
+
 function getOrBakeFlashStrip(
   text: string,
   fontSpec: string,
   textColor: string,
-  stripHeight: number
+  stripHeight: number,
+  textColor2?: string,
+  strokeColor?: string,
+  transparentBg?: boolean
 ): CachedStripBitmap | null {
   if (typeof document === 'undefined' || !text) return null;
   const h = Math.max(16, Math.round(stripHeight));
-  const key = `${fontSpec}|${textColor}|${h}|${text}`;
+  const key = `${fontSpec}|${textColor}|${textColor2 || ''}|${strokeColor || ''}|${transparentBg ? 1 : 0}|${h}|${text}`;
   const existing = flashStripBitmapCache.get(key);
   if (existing) {
     // Refresh LRU order
@@ -487,12 +560,12 @@ function getOrBakeFlashStrip(
   mCtx.font = fontSpec;
   const metrics = mCtx.measureText(text);
   const leftOverhang = Math.max(0, Math.ceil(metrics.actualBoundingBoxLeft || 0));
-  const padLeft = Math.max(8, leftOverhang + 4);
+  const padLeft = Math.max(8, leftOverhang + 6);
   const rightSpan = Math.max(
     metrics.width,
     (metrics.actualBoundingBoxRight || 0) + leftOverhang
   );
-  const fullWidth = Math.max(80, Math.ceil(rightSpan) + padLeft + 16);
+  const fullWidth = Math.max(80, Math.ceil(rightSpan) + padLeft + 18);
 
   // Tile into <=1536px GPU-safe canvases so long flash lines never exceed texture limits or fall back to slow CPU fillText
   const tiles: FlashStripTile[] = [];
@@ -503,11 +576,27 @@ function getOrBakeFlashStrip(
     tileCanvas.height = h;
     const tCtx = tileCanvas.getContext('2d');
     if (!tCtx) return null;
-    tCtx.font = fontSpec;
-    tCtx.fillStyle = textColor;
     tCtx.textBaseline = 'middle';
     tCtx.textAlign = 'left';
-    tCtx.fillText(text, padLeft - offsetX, h / 2 + 1);
+    applyTextFillAndOutline(
+      tCtx,
+      text,
+      padLeft - offsetX,
+      h / 2 + 1,
+      fontSpec,
+      textColor,
+      textColor2,
+      undefined,
+      {
+        strokeColor,
+        transparentBg,
+        gradientTopY: Math.round(h * 0.14),
+        gradientBotY: Math.round(h * 0.86),
+        shadowDx: 1.5,
+        shadowDy: 1.5,
+        lineWidthPx: Math.max(2, Math.round(h * 0.085)),
+      }
+    );
     tiles.push({ canvas: tileCanvas, offsetX, width: tileW });
   }
 
@@ -526,6 +615,11 @@ function getOrBakeStoryHeadline(params: {
   fontSz: number;
   line2Sz: number;
   textColor: string;
+  textColor2?: string;
+  strokeColor?: string;
+  shadowColor?: string;
+  transparentBg?: boolean;
+  outlineEffect?: boolean;
   l2Offset: number;
   sx: number;
   unit: number;
@@ -533,7 +627,7 @@ function getOrBakeStoryHeadline(params: {
   if (typeof document === 'undefined') return null;
   const w = Math.max(32, Math.round(params.width));
   const h = Math.max(20, Math.round(params.height));
-  const key = `${w}x${h}|${params.fontFam}|${params.weight}|${params.fontSz}|${params.line2Sz}|${params.textColor}|${Math.round(params.l2Offset)}|${params.line1}|${params.line2}`;
+  const key = `${w}x${h}|${params.fontFam}|${params.weight}|${params.fontSz}|${params.line2Sz}|${params.textColor}|${params.textColor2 || ''}|${params.strokeColor || ''}|${params.shadowColor || ''}|${params.transparentBg ? 1 : 0}|${params.outlineEffect ? 1 : 0}|${Math.round(params.l2Offset)}|${params.line1}|${params.line2}`;
   const existing = storyHeadlineBitmapCache.get(key);
   if (existing) return existing;
 
@@ -545,19 +639,35 @@ function getOrBakeStoryHeadline(params: {
 
   const centerX = w / 2;
   const maxTextW = Math.max(24, w - 36 * params.sx);
-  const shadowDy = Math.max(1, Math.round(2 * params.unit));
-  const shadowDx = Math.max(1, Math.round(1.5 * params.unit));
+  const shadowDy = Math.max(1.5, Math.round(2.5 * params.unit));
+  const shadowDx = Math.max(1.5, Math.round(2 * params.unit));
+  const lineWidthPx = Math.max(2, Math.round((params.transparentBg ? 5 : 3.5) * params.unit));
 
   tCtx.textAlign = 'center';
   tCtx.textBaseline = 'middle';
 
-  const drawTextFastShadow = (txt: string, xPos: number, yPos: number, font: string) => {
-    tCtx.font = font;
-    // Fast 1-pass crisp broadcast drop shadow (eliminates slow multi-pass GPU/CPU Gaussian shadowBlur)
-    tCtx.fillStyle = 'rgba(0,0,0,0.52)';
-    tCtx.fillText(txt, xPos + shadowDx, yPos + shadowDy, maxTextW);
-    tCtx.fillStyle = params.textColor;
-    tCtx.fillText(txt, xPos, yPos, maxTextW);
+  const drawTextFastShadow = (txt: string, xPos: number, yPos: number, font: string, boxSize: number) => {
+    applyTextFillAndOutline(
+      tCtx,
+      txt,
+      xPos,
+      yPos,
+      font,
+      params.textColor,
+      params.textColor2,
+      maxTextW,
+      {
+        strokeColor: params.strokeColor,
+        shadowColor: params.shadowColor,
+        transparentBg: params.transparentBg,
+        outlineEffect: params.outlineEffect,
+        gradientTopY: yPos - boxSize * 0.45,
+        gradientBotY: yPos + boxSize * 0.45,
+        shadowDx,
+        shadowDy,
+        lineWidthPx,
+      }
+    );
   };
 
   const hasLine2 = params.line2.length > 0;
@@ -568,26 +678,101 @@ function getOrBakeStoryHeadline(params: {
       params.line1,
       centerX,
       line1Y,
-      `${params.weight} ${params.fontSz}px "${params.fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`
+      `${params.weight} ${params.fontSz}px "${params.fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`,
+      params.fontSz
     );
     drawTextFastShadow(
       params.line2,
       centerX,
       line2Y,
-      `${params.weight} ${params.line2Sz}px "${params.fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`
+      `${params.weight} ${params.line2Sz}px "${params.fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`,
+      params.line2Sz
     );
   } else {
     drawTextFastShadow(
       params.line1,
       centerX,
       h / 2,
-      `${params.weight} ${params.fontSz}px "${params.fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`
+      `${params.weight} ${params.fontSz}px "${params.fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`,
+      params.fontSz
     );
   }
 
   const entry: CachedPanelBitmap = { canvas, width: w, height: h };
   putLru(storyHeadlineBitmapCache, key, entry, 24);
   return entry;
+}
+
+function computeBannerTextMotion(
+  effect: NewsBannerTextEffect | undefined,
+  timeSec: number,
+  unit: number
+): { alpha: number; scale: number; offsetY: number; glowStrength: number; shimmerPhase: number } {
+  const fx = effect || 'none';
+  if (fx === 'flash') {
+    return {
+      alpha: Math.sin(timeSec * 14) >= -0.25 ? 1 : 0.25,
+      scale: 1,
+      offsetY: 0,
+      glowStrength: 0,
+      shimmerPhase: -1,
+    };
+  }
+  if (fx === 'pulse') {
+    return {
+      alpha: 1,
+      scale: 1 + 0.045 * Math.sin(timeSec * 8),
+      offsetY: 0,
+      glowStrength: 0,
+      shimmerPhase: -1,
+    };
+  }
+  if (fx === 'bounce') {
+    return {
+      alpha: 1,
+      scale: 1 + 0.06 * Math.abs(Math.sin(timeSec * 7)),
+      offsetY: -Math.abs(Math.sin(timeSec * 7)) * 4 * unit,
+      glowStrength: 0,
+      shimmerPhase: -1,
+    };
+  }
+  if (fx === 'glow') {
+    return {
+      alpha: 1,
+      scale: 1,
+      offsetY: 0,
+      glowStrength: 0.55 + 0.45 * Math.sin(timeSec * 5),
+      shimmerPhase: -1,
+    };
+  }
+  if (fx === 'wave') {
+    return {
+      alpha: 1,
+      scale: 1,
+      offsetY: Math.sin(timeSec * 5) * 5 * unit,
+      glowStrength: 0,
+      shimmerPhase: -1,
+    };
+  }
+  if (fx === 'zoom') {
+    return {
+      alpha: 1,
+      scale: 1 + 0.05 * Math.sin(timeSec * 4.5),
+      offsetY: 0,
+      glowStrength: 0,
+      shimmerPhase: -1,
+    };
+  }
+  if (fx === 'shimmer') {
+    return {
+      alpha: 1,
+      scale: 1,
+      offsetY: 0,
+      glowStrength: 0.25,
+      shimmerPhase: (timeSec * 0.75) % 1.4,
+    };
+  }
+  return { alpha: 1, scale: 1, offsetY: 0, glowStrength: 0, shimmerPhase: -1 };
 }
 
 export function renderNewsBannerFrame(
@@ -629,38 +814,37 @@ export function renderNewsBannerFrame(
   // 1. Main Story / Breaking Panel
   const storyState = computeNewsStoryState(cfg, timeSec);
   if (storyState.phase === 'breaking') {
-    drawAnimatedBannerBg(
-      ctx,
-      cfg.breaking?.bgEffect || 'shimmer',
-      cfg.breaking?.bgColor || '#dc2626',
-      '#7f1d1d',
-      storyAreaX,
-      y,
-      storyAreaW,
-      topHeight,
-      timeSec
-    );
+    const showBreakingBox =
+      cfg.breaking?.showBgBox !== false && !cfg.breaking?.transparentTextOnly;
+    if (showBreakingBox) {
+      drawAnimatedBannerBg(
+        ctx,
+        cfg.breaking?.bgEffect || 'shimmer',
+        cfg.breaking?.bgColor || '#dc2626',
+        cfg.breaking?.bgColor2 || '#7f1d1d',
+        storyAreaX,
+        y,
+        storyAreaW,
+        topHeight,
+        timeSec
+      );
+    }
     ctx.save();
     ctx.beginPath();
     ctx.rect(storyAreaX, y, storyAreaW, topHeight);
     ctx.clip();
 
     const fx = cfg.breaking?.textEffect || 'flash';
-    let alpha = 1;
-    let scale = 1;
-    if (fx === 'flash') {
-      alpha = Math.sin(timeSec * 14) >= -0.25 ? 1 : 0.25;
-    } else if (fx === 'pulse') {
-      scale = 1 + 0.045 * Math.sin(timeSec * 8);
-    } else if (fx === 'bounce') {
-      scale = 1 + 0.06 * Math.abs(Math.sin(timeSec * 7));
-    }
+    const motion = computeBannerTextMotion(fx, timeSec, unit);
 
     const baseSize = Math.max(12, Math.round((cfg.breaking?.fontSize || 99) * unit));
     const bFont = cfg.breaking?.fontFamily || 'Impact';
     const bWeight = cfg.breaking?.bold !== false ? '900' : '600';
     const bText = cfg.breaking?.text || 'BREAKING NEWS';
     const bColor = cfg.breaking?.textColor || '#ffffff';
+    const bColor2 =
+      cfg.breaking?.textColor2 ||
+      (fx === 'gradient' ? '#fde047' : undefined);
 
     const cachedBreak = getOrBakeStoryHeadline({
       width: storyAreaW,
@@ -672,45 +856,79 @@ export function renderNewsBannerFrame(
       fontSz: baseSize,
       line2Sz: baseSize,
       textColor: bColor,
+      textColor2: bColor2,
+      strokeColor: cfg.breaking?.strokeColor,
+      transparentBg: !showBreakingBox,
+      outlineEffect: fx === 'outline',
       l2Offset: 0,
       sx,
       unit,
     });
 
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = motion.alpha;
+    if (motion.glowStrength > 0) {
+      ctx.shadowColor = bColor2 || bColor;
+      ctx.shadowBlur = Math.max(6, Math.round(18 * unit * motion.glowStrength));
+    }
     if (cachedBreak) {
-      if (Math.abs(scale - 1) > 0.002) {
+      if (Math.abs(motion.scale - 1) > 0.002 || Math.abs(motion.offsetY) > 0.2) {
         const cx = storyAreaX + storyAreaW / 2;
-        const cy = y + topHeight / 2;
+        const cy = y + topHeight / 2 + motion.offsetY;
         ctx.translate(cx, cy);
-        ctx.scale(scale, scale);
+        ctx.scale(motion.scale, motion.scale);
         ctx.drawImage(cachedBreak.canvas, -storyAreaW / 2, -topHeight / 2, storyAreaW, topHeight);
       } else {
         ctx.drawImage(cachedBreak.canvas, storyAreaX, y, storyAreaW, topHeight);
       }
     } else {
-      const bSize = Math.max(12, Math.round(baseSize * scale));
-      ctx.font = `${bWeight} ${bSize}px "${bFont}", Impact, Arial, sans-serif`;
+      const bSize = Math.max(12, Math.round(baseSize * motion.scale));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(0,0,0,0.5)';
-      ctx.fillText(bText, storyAreaX + storyAreaW / 2 + 2 * unit, y + topHeight / 2 + 2 * unit, storyAreaW - 24 * sx);
-      ctx.fillStyle = bColor;
-      ctx.fillText(bText, storyAreaX + storyAreaW / 2, y + topHeight / 2, storyAreaW - 24 * sx);
+      applyTextFillAndOutline(
+        ctx,
+        bText,
+        storyAreaX + storyAreaW / 2,
+        y + topHeight / 2 + motion.offsetY,
+        `${bWeight} ${bSize}px "${bFont}", Impact, Arial, sans-serif`,
+        bColor,
+        bColor2,
+        storyAreaW - 24 * sx,
+        {
+          strokeColor: cfg.breaking?.strokeColor,
+          transparentBg: !showBreakingBox,
+          outlineEffect: fx === 'outline',
+          gradientTopY: y + topHeight * 0.2,
+          gradientBotY: y + topHeight * 0.8,
+        }
+      );
+    }
+    if (motion.shimmerPhase >= 0) {
+      ctx.shadowBlur = 0;
+      const shimX = storyAreaX + (motion.shimmerPhase - 0.2) * storyAreaW;
+      const sg = ctx.createLinearGradient(shimX - 80 * sx, y, shimX + 80 * sx, y + topHeight);
+      sg.addColorStop(0, 'rgba(255,255,255,0)');
+      sg.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(storyAreaX, y, storyAreaW, topHeight);
     }
     ctx.restore();
   } else {
-    drawAnimatedBannerBg(
-      ctx,
-      cfg.style?.bgEffect || 'shimmer',
-      cfg.style?.bgColor1 || '#16a34a',
-      cfg.style?.bgColor2 || '#052e16',
-      storyAreaX,
-      y,
-      storyAreaW,
-      topHeight,
-      timeSec
-    );
+    const showStoryBox =
+      cfg.style?.showBgBox !== false && !cfg.style?.transparentTextOnly;
+    if (showStoryBox) {
+      drawAnimatedBannerBg(
+        ctx,
+        cfg.style?.bgEffect || 'shimmer',
+        cfg.style?.bgColor1 || '#16a34a',
+        cfg.style?.bgColor2 || '#052e16',
+        storyAreaX,
+        y,
+        storyAreaW,
+        topHeight,
+        timeSec
+      );
+    }
 
     if (storyState.item) {
       ctx.save();
@@ -733,6 +951,9 @@ export function renderNewsBannerFrame(
         transAlpha = enterT;
       }
 
+      const fx = cfg.style?.textEffect || 'none';
+      const motion = computeBannerTextMotion(fx, timeSec, unit);
+
       const fontFam = cfg.style?.fontFamily || 'Anek Tamil';
       const baseFontSz = Math.max(10, Math.round((cfg.style?.fontSize || 51) * unit));
       const baseLine2Sz = Math.max(9, Math.round(baseFontSz * 0.74));
@@ -741,6 +962,9 @@ export function renderNewsBannerFrame(
       const line2Str = (storyState.item.line2 || '').trim();
       const l2Offset = (cfg.style?.line2OffsetPx ?? 12) * sy;
       const txtColor = cfg.style?.textColor || '#ffffff';
+      const txtColor2 =
+        cfg.style?.textColor2 ||
+        (fx === 'gradient' ? '#fde047' : undefined);
 
       const cachedStory = getOrBakeStoryHeadline({
         width: storyAreaW,
@@ -752,40 +976,101 @@ export function renderNewsBannerFrame(
         fontSz: baseFontSz,
         line2Sz: baseLine2Sz,
         textColor: txtColor,
+        textColor2: txtColor2,
+        strokeColor: cfg.style?.textStrokeColor,
+        shadowColor: cfg.style?.textShadowColor,
+        transparentBg: !showStoryBox,
+        outlineEffect: fx === 'outline',
         l2Offset,
         sx,
         unit,
       });
 
-      ctx.globalAlpha = transAlpha;
+      const finalAlpha = Math.max(0, Math.min(1, transAlpha * motion.alpha));
+      const finalScale = transScale * motion.scale;
+      const finalY = transY + motion.offsetY;
+      ctx.globalAlpha = finalAlpha;
+      if (motion.glowStrength > 0) {
+        ctx.shadowColor = txtColor2 || txtColor;
+        ctx.shadowBlur = Math.max(6, Math.round(16 * unit * motion.glowStrength));
+      }
+
       if (cachedStory) {
-        if (Math.abs(transScale - 1) > 0.002) {
+        if (Math.abs(finalScale - 1) > 0.002) {
           const cx = storyAreaX + storyAreaW / 2;
-          const cy = y + topHeight / 2 + transY;
+          const cy = y + topHeight / 2 + finalY;
           ctx.translate(cx, cy);
-          ctx.scale(transScale, transScale);
+          ctx.scale(finalScale, finalScale);
           ctx.drawImage(cachedStory.canvas, -storyAreaW / 2, -topHeight / 2, storyAreaW, topHeight);
         } else {
-          ctx.drawImage(cachedStory.canvas, storyAreaX, y + transY, storyAreaW, topHeight);
+          ctx.drawImage(cachedStory.canvas, storyAreaX, y + finalY, storyAreaW, topHeight);
         }
       } else {
-        const fontSz = Math.max(10, Math.round(baseFontSz * transScale));
+        const fontSz = Math.max(10, Math.round(baseFontSz * finalScale));
         const line2Sz = Math.max(9, Math.round(fontSz * 0.74));
-        ctx.fillStyle = txtColor;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const centerX = storyAreaX + storyAreaW / 2;
         const maxTextW = storyAreaW - 36 * sx;
         if (line2Str) {
-          const line1Y = y + topHeight * 0.36 + transY - l2Offset * 0.35;
-          const line2Y = y + topHeight * 0.68 + transY + l2Offset * 0.65;
-          ctx.font = `${weight} ${fontSz}px "${fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`;
-          ctx.fillText(line1Str, centerX, line1Y, maxTextW);
-          ctx.font = `${weight} ${line2Sz}px "${fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`;
-          ctx.fillText(line2Str, centerX, line2Y, maxTextW);
+          const line1Y = y + topHeight * 0.36 + finalY - l2Offset * 0.35;
+          const line2Y = y + topHeight * 0.68 + finalY + l2Offset * 0.65;
+          applyTextFillAndOutline(
+            ctx,
+            line1Str,
+            centerX,
+            line1Y,
+            `${weight} ${fontSz}px "${fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`,
+            txtColor,
+            txtColor2,
+            maxTextW,
+            {
+              strokeColor: cfg.style?.textStrokeColor,
+              shadowColor: cfg.style?.textShadowColor,
+              transparentBg: !showStoryBox,
+              outlineEffect: fx === 'outline',
+              gradientTopY: line1Y - fontSz * 0.45,
+              gradientBotY: line1Y + fontSz * 0.45,
+            }
+          );
+          applyTextFillAndOutline(
+            ctx,
+            line2Str,
+            centerX,
+            line2Y,
+            `${weight} ${line2Sz}px "${fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`,
+            txtColor,
+            txtColor2,
+            maxTextW,
+            {
+              strokeColor: cfg.style?.textStrokeColor,
+              shadowColor: cfg.style?.textShadowColor,
+              transparentBg: !showStoryBox,
+              outlineEffect: fx === 'outline',
+              gradientTopY: line2Y - line2Sz * 0.45,
+              gradientBotY: line2Y + line2Sz * 0.45,
+            }
+          );
         } else {
-          ctx.font = `${weight} ${fontSz}px "${fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`;
-          ctx.fillText(line1Str, centerX, y + topHeight / 2 + transY, maxTextW);
+          const singleY = y + topHeight / 2 + finalY;
+          applyTextFillAndOutline(
+            ctx,
+            line1Str,
+            centerX,
+            singleY,
+            `${weight} ${fontSz}px "${fontFam}", "Anek Tamil", "Noto Sans Tamil", sans-serif`,
+            txtColor,
+            txtColor2,
+            maxTextW,
+            {
+              strokeColor: cfg.style?.textStrokeColor,
+              shadowColor: cfg.style?.textShadowColor,
+              transparentBg: !showStoryBox,
+              outlineEffect: fx === 'outline',
+              gradientTopY: singleY - fontSz * 0.45,
+              gradientBotY: singleY + fontSz * 0.45,
+            }
+          );
         }
       }
       ctx.restore();
@@ -805,19 +1090,14 @@ export function renderNewsBannerFrame(
     const pillH = dtSize + 12 * sy;
     const pillX = logoOnRight ? storyAreaX + 12 * sx : storyAreaX + storyAreaW - pillW - 12 * sx;
     const pillY = y + 8 * sy;
-    let dtAlpha = 1;
-    if (cfg.dateTime.effect === 'flash') {
-      dtAlpha = Math.sin(timeSec * 8) > 0 ? 1 : 0.45;
-    } else if (cfg.dateTime.effect === 'pulse') {
-      dtAlpha = 0.8 + 0.2 * Math.sin(timeSec * 4);
-    }
-    ctx.globalAlpha = dtAlpha;
+    const dtMotion = computeBannerTextMotion(cfg.dateTime.effect, timeSec, unit);
+    ctx.globalAlpha = dtMotion.alpha;
     ctx.fillStyle = cfg.dateTime.bgColor || '#dc2626';
-    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.fillRect(pillX, pillY + dtMotion.offsetY, pillW, pillH);
     ctx.fillStyle = cfg.dateTime.textColor || '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(dtText, pillX + pillW / 2, pillY + pillH / 2);
+    ctx.fillText(dtText, pillX + pillW / 2, pillY + pillH / 2 + dtMotion.offsetY);
     ctx.restore();
   }
 
@@ -938,21 +1218,43 @@ export function renderNewsBannerFrame(
     const flashState = computeBottomFlashState(cfg, timeSec);
     const activeFlash = flashState.item;
     const flashFontFam = cfg.bottomFlash?.fontFamily || 'Anek Tamil';
+    const showFlashBox =
+      cfg.bottomFlash?.showBgBox !== false && !cfg.bottomFlash?.transparentTextOnly;
 
     // Badge box
     ctx.save();
-    ctx.fillStyle = cfg.bottomFlash?.titleBgColor || '#7f1d1d';
-    ctx.fillRect(badgeX, flashY, badgeW, flashHeight);
-    ctx.fillStyle = cfg.bottomFlash?.titleColor || '#ffffff';
+    const tBg1 = cfg.bottomFlash?.titleBgColor || '#7f1d1d';
+    const tBg2 = (cfg.bottomFlash?.titleBgColor2 || '').trim();
+    if (showFlashBox) {
+      if (tBg2 && tBg2.toLowerCase() !== tBg1.toLowerCase()) {
+        const bgGrad = ctx.createLinearGradient(badgeX, flashY, badgeX, flashY + flashHeight);
+        bgGrad.addColorStop(0, tBg1);
+        bgGrad.addColorStop(1, tBg2);
+        ctx.fillStyle = bgGrad;
+      } else {
+        ctx.fillStyle = tBg1;
+      }
+      ctx.fillRect(badgeX, flashY, badgeW, flashHeight);
+    }
     const fFontSz = Math.max(10, Math.round((cfg.bottomFlash?.fontSize || 38) * unit));
-    ctx.font = `${cfg.bottomFlash?.bold !== false ? '900' : '600'} ${fFontSz}px "${flashFontFam}", "Anek Tamil", Impact, Arial, sans-serif`;
+    const badgeFont = `${cfg.bottomFlash?.bold !== false ? '900' : '600'} ${fFontSz}px "${flashFontFam}", "Anek Tamil", Impact, Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
+    applyTextFillAndOutline(
+      ctx,
       activeFlash?.title || 'FLASH',
       badgeX + badgeW / 2,
       flashY + flashHeight / 2,
-      badgeW - 14 * sx
+      badgeFont,
+      cfg.bottomFlash?.titleColor || '#ffffff',
+      undefined,
+      badgeW - 14 * sx,
+      {
+        strokeColor: cfg.bottomFlash?.textStrokeColor,
+        transparentBg: !showFlashBox,
+        gradientTopY: flashY + flashHeight * 0.15,
+        gradientBotY: flashY + flashHeight * 0.85,
+      }
     );
     ctx.restore();
 
@@ -961,24 +1263,62 @@ export function renderNewsBannerFrame(
     ctx.beginPath();
     ctx.rect(tickerX, flashY, tickerW, flashHeight);
     ctx.clip();
-    ctx.fillStyle = cfg.bottomFlash?.bgColor || '#ffffff';
-    ctx.fillRect(tickerX, flashY, tickerW, flashHeight);
+    if (showFlashBox) {
+      const fBg1 = cfg.bottomFlash?.bgColor || '#ffffff';
+      const fBg2 = (cfg.bottomFlash?.bgColor2 || '').trim();
+      if (fBg2 && fBg2.toLowerCase() !== fBg1.toLowerCase()) {
+        const sGrad = ctx.createLinearGradient(tickerX, flashY, tickerX + tickerW, flashY + flashHeight);
+        sGrad.addColorStop(0, fBg1);
+        sGrad.addColorStop(1, fBg2);
+        ctx.fillStyle = sGrad;
+      } else {
+        ctx.fillStyle = fBg1;
+      }
+      ctx.fillRect(tickerX, flashY, tickerW, flashHeight);
+    }
 
     if (activeFlash && activeFlash.text) {
       const fTextColor = cfg.bottomFlash?.textColor || '#000000';
+      const fTextColor2 = cfg.bottomFlash?.textColor2;
+      const fStroke = cfg.bottomFlash?.textStrokeColor;
+      const fMotion = computeBannerTextMotion(cfg.bottomFlash?.textEffect, timeSec, unit);
       const fFontSpec = `${cfg.bottomFlash?.bold !== false ? '800' : '500'} ${fFontSz}px "${flashFontFam}", "Anek Tamil", "Noto Sans Tamil", Arial, sans-serif`;
       const fx = cfg.bottomFlash?.effect || 'scroll';
 
+      ctx.globalAlpha = fMotion.alpha;
+
       if (fx === 'scroll') {
         if (flashState.phase === 'title') {
-          ctx.fillStyle = fTextColor;
-          ctx.font = fFontSpec;
           ctx.textBaseline = 'middle';
           ctx.textAlign = 'center';
-          ctx.globalAlpha = Math.min(1, flashState.phaseProgress * 2);
-          ctx.fillText(activeFlash.title || 'FLASH', tickerX + tickerW / 2, flashY + flashHeight / 2);
+          ctx.globalAlpha = Math.min(1, flashState.phaseProgress * 2) * fMotion.alpha;
+          applyTextFillAndOutline(
+            ctx,
+            activeFlash.title || 'FLASH',
+            tickerX + tickerW / 2,
+            flashY + flashHeight / 2 + fMotion.offsetY,
+            fFontSpec,
+            fTextColor,
+            fTextColor2,
+            tickerW - 24 * sx,
+            {
+              strokeColor: fStroke,
+              transparentBg: !showFlashBox,
+              outlineEffect: cfg.bottomFlash?.textEffect === 'outline',
+              gradientTopY: flashY + flashHeight * 0.15,
+              gradientBotY: flashY + flashHeight * 0.85,
+            }
+          );
         } else {
-          const strip = getOrBakeFlashStrip(activeFlash.text, fFontSpec, fTextColor, flashHeight);
+          const strip = getOrBakeFlashStrip(
+            activeFlash.text,
+            fFontSpec,
+            fTextColor,
+            flashHeight,
+            fTextColor2,
+            fStroke,
+            !showFlashBox
+          );
           if (strip) {
             const span = tickerW + strip.totalWidth;
             const dir = cfg.bottomFlash?.scrollDirection || 'rtl';
@@ -1006,13 +1346,12 @@ export function renderNewsBannerFrame(
                 drawW,
                 strip.height,
                 clippedLeft,
-                flashY,
+                flashY + fMotion.offsetY,
                 drawW,
                 flashHeight
               );
             }
           } else {
-            ctx.fillStyle = fTextColor;
             ctx.font = fFontSpec;
             ctx.textBaseline = 'middle';
             const textW = Math.max(80, ctx.measureText(activeFlash.text).width);
@@ -1023,16 +1362,48 @@ export function renderNewsBannerFrame(
                 ? tickerX + tickerW - flashState.phaseProgress * span
                 : tickerX - textW + flashState.phaseProgress * span;
             ctx.textAlign = 'left';
-            ctx.fillText(activeFlash.text, drawX, flashY + flashHeight / 2);
+            applyTextFillAndOutline(
+              ctx,
+              activeFlash.text,
+              drawX,
+              flashY + flashHeight / 2 + fMotion.offsetY,
+              fFontSpec,
+              fTextColor,
+              fTextColor2,
+              undefined,
+              {
+                strokeColor: fStroke,
+                transparentBg: !showFlashBox,
+                outlineEffect: cfg.bottomFlash?.textEffect === 'outline',
+                gradientTopY: flashY + flashHeight * 0.15,
+                gradientBotY: flashY + flashHeight * 0.85,
+              }
+            );
           }
         }
       } else {
-        ctx.fillStyle = fTextColor;
-        ctx.font = fFontSpec;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'center';
-        ctx.globalAlpha = fx === 'fade' ? Math.sin(Math.PI * Math.min(1, flashState.phaseProgress)) : 1;
-        ctx.fillText(activeFlash.text, tickerX + tickerW / 2, flashY + flashHeight / 2, tickerW - 24 * sx);
+        ctx.globalAlpha =
+          (fx === 'fade' ? Math.sin(Math.PI * Math.min(1, flashState.phaseProgress)) : 1) *
+          fMotion.alpha;
+        applyTextFillAndOutline(
+          ctx,
+          activeFlash.text,
+          tickerX + tickerW / 2,
+          flashY + flashHeight / 2 + fMotion.offsetY,
+          fFontSpec,
+          fTextColor,
+          fTextColor2,
+          tickerW - 24 * sx,
+          {
+            strokeColor: fStroke,
+            transparentBg: !showFlashBox,
+            outlineEffect: cfg.bottomFlash?.textEffect === 'outline',
+            gradientTopY: flashY + flashHeight * 0.15,
+            gradientBotY: flashY + flashHeight * 0.85,
+          }
+        );
       }
     }
     ctx.restore();

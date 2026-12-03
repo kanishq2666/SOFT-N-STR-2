@@ -676,7 +676,7 @@ function StandaloneDisplayOutputApp() {
 
   useEffect(() => {
     try {
-      document.title = `ASHOKA DISPLAY ${targetDisplayIndex} OUTPUT`;
+      document.title = `Ashoka Playout Display ${targetDisplayIndex}`;
     } catch {}
   }, [targetDisplayIndex]);
 
@@ -1235,8 +1235,8 @@ function StudioPlayoutApp() {
       stageEl.style.bottom = '0px';
       stageEl.style.width = '160px';
       stageEl.style.height = '90px';
-      stageEl.style.opacity = '0.02';
-      stageEl.style.zIndex = '1';
+      stageEl.style.opacity = '1';
+      stageEl.style.zIndex = '-1';
       return;
     }
     const targetEl = isMonitorFullscreen
@@ -1250,8 +1250,8 @@ function StudioPlayoutApp() {
       stageEl.style.bottom = '0px';
       stageEl.style.width = '160px';
       stageEl.style.height = '90px';
-      stageEl.style.opacity = '0.02';
-      stageEl.style.zIndex = '1';
+      stageEl.style.opacity = '1';
+      stageEl.style.zIndex = '-1';
       return;
     }
     const rect = targetEl.getBoundingClientRect();
@@ -1318,10 +1318,10 @@ function StudioPlayoutApp() {
       right: 0,
       width: 64,
       height: 36,
-      opacity: 0.02,
+      opacity: 1,
       overflow: 'hidden',
       pointerEvents: 'none',
-      zIndex: 1,
+      zIndex: -1,
     };
   };
 
@@ -1452,6 +1452,137 @@ function StudioPlayoutApp() {
           : activeCameraStream || cameraStreamRef.current,
     });
   }, [channel, liveCameraActive, activeCameraStream]);
+
+  // Cross-process / Cross-profile Camera & Scene Frame Relay for Display 2:
+  // On Windows/WebView2 systems where Display 2 cannot share USB camera hardware or Studio Display-Capture tabs,
+  // Studio publishes compact JPEG frames to /api/display/camera-frame so Display 2 ALWAYS shows live camera & news-card cam.
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.location.search.includes('output=true')) {
+      return;
+    }
+    const relayCanvas = document.createElement('canvas');
+    relayCanvas.width = 1280;
+    relayCanvas.height = 720;
+    const relayCtx = relayCanvas.getContext('2d');
+    let inFlight = false;
+    let wasRelayActive = false;
+
+    const timer = window.setInterval(() => {
+      const ch = channelRef.current;
+      if (!ch || ch.status !== 'PLAYING' || ch.activeEveryNMinAd || ch.activeProgramId) {
+        if (wasRelayActive && !inFlight) {
+          wasRelayActive = false;
+          fetch('/api/display/camera-frame', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ active: false }),
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      const ncp = ch.newsCardPlayout;
+      const activeCard = ncp?.active ? getActiveNewsCard(ncp).card : null;
+      const resolvedMedia = resolveActiveNewsCardMedia(activeCard);
+      const needsNewsCam =
+        Boolean(ncp?.active) &&
+        (resolvedMedia.kind === 'camera' ||
+          Boolean(activeCard?.cameraEnabled) ||
+          activeCard?.template === 'video_camera_split_black' ||
+          activeCard?.template === 'camera_video_flash_black' ||
+          (activeCard?.template === 'custom_cg' &&
+            Boolean(
+              activeCard?.customCgTemplate?.layers?.some(
+                (l) => l.visible !== false && l.type === 'camera'
+              )
+            )));
+      const needsNewsChroma =
+        needsNewsCam &&
+        (Boolean(activeCard?.cameraUseChromaScene) ||
+          (activeCard?.template === 'custom_cg' &&
+            Boolean(
+              activeCard?.customCgTemplate?.layers?.some(
+                (l) => l.visible !== false && l.type === 'camera' && l.useChromaScene
+              )
+            )));
+      const isLiveScene = Boolean(ch.liveInput?.active && !ncp?.active && ch.liveInput?.sourceType === 'scene');
+      const isLiveCam = Boolean(ch.liveInput?.active && !ncp?.active && ch.liveInput?.sourceType === 'camera');
+
+      const shouldPublish = isLiveScene || isLiveCam || needsNewsCam;
+      if (!shouldPublish) {
+        if (wasRelayActive && !inFlight) {
+          wasRelayActive = false;
+          fetch('/api/display/camera-frame', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ active: false }),
+          }).catch(() => {});
+        }
+        return;
+      }
+
+      if (inFlight || !relayCtx) return;
+
+      let source: HTMLCanvasElement | HTMLVideoElement | null = null;
+      let srcW = 0;
+      let srcH = 0;
+      if (isLiveScene || needsNewsChroma) {
+        const sc = liveSceneCompositor.getLiveCanvas();
+        if (sc && sc.width > 0 && sc.height > 0) {
+          source = sc;
+          srcW = sc.width;
+          srcH = sc.height;
+        }
+      }
+      if (!source) {
+        const camVid = liveVideoRef.current;
+        if (camVid && camVid.videoWidth > 0 && camVid.videoHeight > 0 && camVid.srcObject) {
+          source = camVid;
+          srcW = camVid.videoWidth;
+          srcH = camVid.videoHeight;
+        }
+      }
+      if (!source || srcW <= 0 || srcH <= 0) return;
+
+      try {
+        relayCtx.drawImage(source, 0, 0, relayCanvas.width, relayCanvas.height);
+        const dataUrl = relayCanvas.toDataURL('image/jpeg', 0.84);
+        if (!dataUrl || dataUrl.length < 100) return;
+        inFlight = true;
+        wasRelayActive = true;
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = controller ? window.setTimeout(() => controller.abort(), 1400) : null;
+        fetch('/api/display/camera-frame', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            active: true,
+            sourceType: isLiveScene || needsNewsChroma ? 'scene' : 'camera',
+            dataUrl,
+          }),
+          signal: controller?.signal,
+        })
+          .catch(() => {})
+          .finally(() => {
+            if (timeoutId) window.clearTimeout(timeoutId);
+            inFlight = false;
+          });
+      } catch {
+        inFlight = false;
+      }
+    }, 55);
+
+    return () => {
+      window.clearInterval(timer);
+      if (wasRelayActive) {
+        fetch('/api/display/camera-frame', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ active: false }),
+        }).catch(() => {});
+      }
+    };
+  }, []);
 
   // Load persisted state from Backend & Offline IndexedDB Vault on mount
   useEffect(() => {
@@ -2573,7 +2704,7 @@ function StudioPlayoutApp() {
   useEffect(() => {
     const pruneTimer = window.setInterval(() => {
       videoGenerator.disposeUnusedCaches();
-    }, 120000);
+    }, 60000);
     return () => {
       window.clearInterval(pruneTimer);
       [mainHlsRef, progHlsRef, adHlsRef].forEach((refSlot) => {
@@ -3070,6 +3201,16 @@ function StudioPlayoutApp() {
         hlsRef.current = null;
       }
       const fallbackDev = activeNewsCardNow?.cameraDeviceId || live?.cameraDeviceId;
+      if (
+        cameraStreamIsHardwareRef.current &&
+        cameraStreamRef.current &&
+        cameraStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live')
+      ) {
+        liveSceneCompositor.provideExternalCameraStream(
+          cameraStreamRef.current,
+          cameraStreamDeviceIdRef.current
+        );
+      }
       liveSceneCompositor.setConfig(
         live?.sceneConfig || createDefaultLiveSceneConfig(fallbackDev)
       );
@@ -3389,6 +3530,7 @@ function StudioPlayoutApp() {
         if (!vid.paused) vid.pause();
         vid.muted = true;
       } else if (!isNewsOnAir || !activeCard || !videoUrl) {
+        videoGenerator.pauseIdleCgVideos();
         if (newsCardHlsRef.current) {
           try {
             newsCardHlsRef.current.destroy();
@@ -3401,6 +3543,7 @@ function StudioPlayoutApp() {
           vid.load();
         }
         delete vid.dataset.clipKey;
+        delete vid.dataset.logicalClip;
         delete vid.dataset.triedVlcStream;
       } else {
         const isLowResNews =
@@ -3429,8 +3572,21 @@ function StudioPlayoutApp() {
         const effectiveIsHls =
           liveResolved.isHls || playUrl.includes('/api/media/hls-manifest');
         const clipKey = `${activeCard.id}:${resolvedMedia.clipIndex}:${resolvedMedia.kind}:${playUrl}`;
-        if (vid.dataset.clipKey !== clipKey) {
+        const baseNameKey = String(
+          resolvedMedia.fileName || activeCard.videoFileName || videoUrl
+        )
+          .trim()
+          .toLowerCase();
+        const logicalClipKey = `${activeCard.id}:${resolvedMedia.clipIndex}:${resolvedMedia.kind}:${baseNameKey}`;
+        const alreadyPlayingSameLogicalClip =
+          vid.dataset.logicalClip === logicalClipKey &&
+          vid.readyState >= 2 &&
+          vid.videoWidth > 0 &&
+          !vid.error &&
+          Boolean(vid.getAttribute('src'));
+        if (vid.dataset.clipKey !== clipKey && !alreadyPlayingSameLogicalClip) {
           vid.dataset.clipKey = clipKey;
+          vid.dataset.logicalClip = logicalClipKey;
           delete vid.dataset.triedVlcStream;
           if (newsCardHlsRef.current) {
             try {
@@ -3571,10 +3727,122 @@ function StudioPlayoutApp() {
     let liveStuckTicks = 0;
     let lastNewsTime = -1;
     let newsStuckTicks = 0;
+    let lastDeckEl: HTMLVideoElement | null = null;
+    let lastDeckTime = -1;
+    let deckStuckTicks = 0;
+    let lastDeckRecoverAt = 0;
 
     const timer = window.setInterval(() => {
       const chNow = channelRef.current;
-      if (!chNow || chNow.status !== 'PLAYING' || chNow.activeEveryNMinAd || chNow.activeProgramId) {
+      if (!chNow || chNow.status !== 'PLAYING') {
+        liveStuckTicks = 0;
+        newsStuckTicks = 0;
+        deckStuckTicks = 0;
+        return;
+      }
+
+      // 24/7 Main / Program / Every-N-Min Deck Stall Guard (zero freeze during multi-hour playout)
+      const activeProgram = chNow.activeProgramId
+        ? (chNow.scheduledPrograms || []).find((p) => p.id === chNow.activeProgramId)
+        : null;
+      const activeDeckClip = chNow.activeEveryNMinAd
+        ? chNow.activeEveryNMinAd
+        : activeProgram
+        ? activeProgram.playlist[chNow.activeProgramClipIndex || 0]
+        : !chNow.liveInput?.active && !chNow.newsCardPlayout?.active
+        ? chNow.playlist[chNow.currentClipIndex]
+        : null;
+      const activeDeckVid = chNow.activeEveryNMinAd
+        ? adVideoRef.current
+        : activeProgram
+        ? programVideoRef.current
+        : !chNow.liveInput?.active && !chNow.newsCardPlayout?.active
+        ? videoElementRef.current
+        : null;
+      const activeDeckUrl = activeDeckClip?.url || (activeDeckClip as any)?.videoUrl || '';
+      const isNonVideoDeckClip =
+        Boolean(activeDeckClip) &&
+        (swfEngine.isSwfUrl(activeDeckUrl, activeDeckClip?.fileName || activeDeckClip?.title) ||
+          isImageUrl(activeDeckUrl, activeDeckClip?.fileName || activeDeckClip?.title) ||
+          (activeDeckClip as any)?.mediaType === 'image');
+
+      if (
+        activeDeckVid &&
+        activeDeckClip &&
+        !isNonVideoDeckClip &&
+        !activeDeckVid.error &&
+        !activeDeckVid.ended &&
+        !activeDeckVid.seeking &&
+        (activeDeckVid.getAttribute('src') || activeDeckVid.srcObject)
+      ) {
+        if (activeDeckVid.paused && activeDeckVid.readyState >= 2) {
+          activeDeckVid.play().catch(() => {
+            activeDeckVid.muted = true;
+            activeDeckVid.play().catch(() => {});
+          });
+        }
+        const curDt = Number.isFinite(activeDeckVid.currentTime) ? activeDeckVid.currentTime : 0;
+        if (lastDeckEl !== activeDeckVid) {
+          lastDeckEl = activeDeckVid;
+          lastDeckTime = curDt;
+          deckStuckTicks = 0;
+        } else if (Math.abs(curDt - lastDeckTime) < 0.01) {
+          deckStuckTicks += 1;
+        } else {
+          lastDeckTime = curDt;
+          deckStuckTicks = 0;
+        }
+        const nowMs = Date.now();
+        if (deckStuckTicks >= 10 && nowMs - lastDeckRecoverAt >= 9000) {
+          lastDeckRecoverAt = nowMs;
+          const strikes = Number(activeDeckVid.dataset.stallStrikes || '0') + 1;
+          activeDeckVid.dataset.stallStrikes = String(strikes);
+          deckStuckTicks = 0;
+          const slotHls =
+            activeDeckVid === programVideoRef.current
+              ? progHlsRef.current
+              : activeDeckVid === adVideoRef.current
+              ? adHlsRef.current
+              : mainHlsRef.current;
+          if (slotHls) {
+            try {
+              slotHls.recoverMediaError();
+              slotHls.startLoad();
+            } catch {}
+          } else if (strikes >= 2 && activeDeckVid.src && !activeDeckVid.src.startsWith('blob:')) {
+            activeDeckVid.dataset.stallStrikes = '0';
+            try {
+              const base = activeDeckVid.src.replace(/([?&])_r=\d+/g, '').replace(/[?&]$/, '');
+              activeDeckVid.src = `${base}${base.includes('?') ? '&' : '?'}_r=${nowMs}`;
+              activeDeckVid.load();
+              if (curDt > 1) {
+                const resumeT = curDt;
+                const onLoaded = () => {
+                  try {
+                    activeDeckVid.currentTime = resumeT;
+                  } catch {}
+                };
+                activeDeckVid.addEventListener('loadedmetadata', onLoaded, { once: true });
+              }
+            } catch {}
+          } else if (activeDeckVid.readyState >= 2) {
+            try {
+              const dur = Number.isFinite(activeDeckVid.duration) ? activeDeckVid.duration : 0;
+              if (dur <= 0 || curDt + 0.2 < dur) {
+                activeDeckVid.currentTime = curDt + 0.08;
+              }
+            } catch {}
+          }
+          activeDeckVid.play().catch(() => {
+            activeDeckVid.muted = true;
+            activeDeckVid.play().catch(() => {});
+          });
+        }
+      } else {
+        deckStuckTicks = 0;
+      }
+
+      if (chNow.activeEveryNMinAd || chNow.activeProgramId) {
         liveStuckTicks = 0;
         newsStuckTicks = 0;
         return;
@@ -7055,7 +7323,11 @@ function StudioPlayoutApp() {
     );
   };
 
-  const handlePlayNewsCardNow = (cardIndex?: number) => {
+  const handlePlayNewsCardNow = (
+    cardIndex?: number,
+    overrideCardPatch?: Partial<any>,
+    fallbackNewCard?: any
+  ) => {
     hasUserInteractedRef.current = true;
     broadcastAudio.init();
     masterBroadcastBus.unlockAudio();
@@ -7081,14 +7353,24 @@ function StudioPlayoutApp() {
           c.newsCardPlayout,
           c.graphics?.channelLogo?.url || ''
         );
-        const targetCard =
+        const existingTarget =
           typeof cardIndex === 'number' && current.cards[cardIndex]
             ? current.cards[cardIndex]
             : getActiveNewsCard(current).card || current.cards[0];
+        let nextCards = current.cards;
+        let targetCard = existingTarget;
+        if (!targetCard && fallbackNewCard) {
+          targetCard = {
+            ...fallbackNewCard,
+            ...(overrideCardPatch || {}),
+            activeMediaIndex: 0,
+          };
+          nextCards = [...current.cards, targetCard];
+        }
         if (!targetCard) return c;
         const targetIdx = Math.max(
           0,
-          current.cards.findIndex((card) => card.id === targetCard.id)
+          nextCards.findIndex((card) => card.id === targetCard.id)
         );
 
         const nextNcp: NewsCardPlayoutConfig = {
@@ -7100,8 +7382,10 @@ function StudioPlayoutApp() {
           activeCardId: targetCard.id,
           cardStartedAt: now,
           mediaClipStartedAt: now,
-          cards: current.cards.map((card, i) =>
-            i === targetIdx ? { ...card, activeMediaIndex: 0 } : card
+          cards: nextCards.map((card, i) =>
+            i === targetIdx
+              ? { ...card, ...(overrideCardPatch || {}), activeMediaIndex: 0 }
+              : card
           ),
         };
 
@@ -8026,6 +8310,7 @@ function StudioPlayoutApp() {
       );
     };
 
+    let statusPollInFlight = false;
     const timeSyncInterval = setInterval(() => {
       syncTick += 1;
       const { channels: chs, isLicensed: lic, licenseRecord: licRec } = syncStateRef.current;
@@ -8059,7 +8344,8 @@ function StudioPlayoutApp() {
         flushHttpLiveSync(snapshotBody, false, false);
       }
       // Lightweight cross-process Display 2 open/closed status check every 2s for isolated WebView2 profiles
-      if (syncTick % 2 === 0 && (display2LiveRef.current || sawBackendDisplayOpen)) {
+      if (!statusPollInFlight && syncTick % 2 === 0 && (display2LiveRef.current || sawBackendDisplayOpen)) {
+        statusPollInFlight = true;
         fetch('/api/display/status', { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
           .then((st) => {
@@ -8072,7 +8358,10 @@ function StudioPlayoutApp() {
               restoreStudioAudioOnDisplayClose();
             }
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            statusPollInFlight = false;
+          });
       }
     }, 1000);
 
@@ -8152,7 +8441,7 @@ function StudioPlayoutApp() {
           cgSync,
         });
       }
-      enqueueHttpLiveSyncRef.current?.(snapshotBody, true, true);
+      enqueueHttpLiveSyncRef.current?.(snapshotBody, !ch.newsCardPlayout?.active, true);
     } catch {}
   }, [
     channel.status,
@@ -8262,10 +8551,10 @@ function StudioPlayoutApp() {
             right: 0,
             width: 160,
             height: 90,
-            opacity: 0.02,
+            opacity: 1,
             overflow: 'hidden',
             pointerEvents: 'none',
-            zIndex: 1,
+            zIndex: -1,
           }}
         >
         <video
@@ -8793,10 +9082,10 @@ function StudioPlayoutApp() {
             left: 0,
             width: 16,
             height: 16,
-            opacity: 0.01,
+            opacity: 1,
             overflow: 'hidden',
             pointerEvents: 'none',
-            zIndex: 1,
+            zIndex: -1,
           }}
         >
         <video
@@ -9071,17 +9360,46 @@ function StudioPlayoutApp() {
                   parsed.pathname.startsWith('/api/media/by-name/') ||
                   parsed.pathname.startsWith('/api/media/local-file')
                 ) {
-                  vid.dataset.triedVlcStream = 'true';
-                  vid.src = buildTranscodePlayUrl(
-                    parsed.pathname + parsed.search,
-                    channelRef.current?.transmission?.engineSettings,
-                    false
-                  );
-                  vid.load();
-                  vid.play().catch(() => {
-                    vid.muted = true;
-                    vid.play().catch(() => {});
-                  });
+                  const expectedKey = vid.dataset.clipKey;
+                  fetch(parsed.pathname + parsed.search, { method: 'HEAD' })
+                    .then((headRes) => {
+                      if (expectedKey && vid.dataset.clipKey !== expectedKey) return;
+                      if (headRes.status === 404) {
+                        const chNow = channelRef.current;
+                        const activeCardNow = chNow?.newsCardPlayout?.active
+                          ? getActiveNewsCard(chNow.newsCardPlayout).card
+                          : null;
+                        const nm = activeCardNow?.videoFileName || '';
+                        const retrySrc =
+                          activeCardNow?.serverUrl && !String(activeCardNow.serverUrl).startsWith('blob:')
+                            ? String(activeCardNow.serverUrl)
+                            : nm
+                              ? `/api/media/by-name/${encodeURIComponent(nm)}`
+                              : parsed.pathname + parsed.search;
+                        window.setTimeout(() => {
+                          if (expectedKey && vid.dataset.clipKey !== expectedKey) return;
+                          vid.src = `${retrySrc}${retrySrc.includes('?') ? '&' : '?'}_t=${Date.now()}`;
+                          vid.load();
+                          vid.play().catch(() => {
+                            vid.muted = true;
+                            vid.play().catch(() => {});
+                          });
+                        }, 400);
+                        return;
+                      }
+                      vid.dataset.triedVlcStream = 'true';
+                      vid.src = buildTranscodePlayUrl(
+                        parsed.pathname + parsed.search,
+                        channelRef.current?.transmission?.engineSettings,
+                        false
+                      );
+                      vid.load();
+                      vid.play().catch(() => {
+                        vid.muted = true;
+                        vid.play().catch(() => {});
+                      });
+                    })
+                    .catch(() => {});
                   return;
                 }
               } catch {}
@@ -9268,7 +9586,7 @@ function StudioPlayoutApp() {
                   }`}
                 />
                 <span className="text-xs font-black text-amber-400 tracking-wider uppercase">
-                  ASHOKA MSO PLAYLIST — MINIMIZED BROADCAST DOCK
+                  ASHOKA PLAYOUT — MINIMIZED BROADCAST DOCK
                 </span>
               </div>
               <button
@@ -9435,7 +9753,7 @@ function StudioPlayoutApp() {
                 resolveEffectivePerformanceMode(channel) === 'low_resource'
                   ? 'i3 SAFE'
                   : channel.transmission?.engineSettings?.performanceMode === 'quality'
-                  ? '4K PRO'
+                  ? '4K HIGH'
                   : 'AUTO'
               }
               onTogglePerformanceMode={() => {

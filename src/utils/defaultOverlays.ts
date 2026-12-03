@@ -194,7 +194,7 @@ export const buildDefaultTopOverlay = (
         url: create1920x200BannerSvg(
           channelId,
           accentColor,
-          `ASHOKA MSO PLAYLIST • TOP SPONSOR BANNER`,
+          `ASHOKA PLAYOUT • TOP SPONSOR BANNER`,
           'Live MSO Transmission via 720x756 / 720x576 / 1080p DVB-C & IP Headends',
           'TOP BANNER'
         ),

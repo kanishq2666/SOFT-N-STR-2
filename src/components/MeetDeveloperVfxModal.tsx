@@ -28,7 +28,7 @@ const DEVELOPER_PROJECTS = [
   },
   {
     number: '02',
-    title: '2. Ashoka Cable TV Playout',
+    title: '2. Ashoka Playout',
     description:
       'A dedicated cable television playout solution designed for local cable TV channels. It supports broadcasting operations with a second display output, making it easier to manage programme output and monitor the live broadcast independently.',
   },
@@ -73,7 +73,7 @@ export const MeetDeveloperVfxModal: React.FC<MeetDeveloperVfxModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Founder & Developer Profile — Ashoka Cable TV Playout"
+        aria-label="Founder & Developer Profile — Ashoka Playout"
         className="relative w-full max-w-6xl max-h-[92vh] bg-[#0a0f1a] border border-slate-700/80 rounded-xl flex flex-col overflow-hidden text-slate-100 shadow-2xl"
       >
         {/* Top Corporate Accent Rule */}
@@ -84,15 +84,15 @@ export const MeetDeveloperVfxModal: React.FC<MeetDeveloperVfxModalProps> = ({
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/assets/ashoka-icon.svg?v=2026.12"
-              alt="Ashoka Media Technology"
+              alt="Ashoka Media Tech"
               className="w-9 h-9 rounded-lg border border-slate-600 bg-slate-950 p-0.5 shrink-0"
             />
             <div className="min-w-0">
               <div className="text-[11px] font-mono font-bold tracking-wider uppercase text-amber-400">
-                Ashoka Entertainment &amp; Ashoka Media Technology
+                Ashoka Entertainment &amp; Ashoka Media Tech
               </div>
               <h2 className="text-sm sm:text-base font-bold tracking-wide text-white truncate">
-                Founder &amp; Developer Profile — Ashoka Cable TV Playout
+                Founder &amp; Developer Profile — Ashoka Playout
               </h2>
             </div>
           </div>
@@ -347,7 +347,7 @@ export const MeetDeveloperVfxModal: React.FC<MeetDeveloperVfxModalProps> = ({
 
             <div className="pt-2 border-t border-slate-800 flex items-center gap-2 text-xs font-semibold text-amber-300">
               <Building2 className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Developed under the Ashoka Media Technology initiative.</span>
+              <span>Developed under the Ashoka Media Tech initiative.</span>
             </div>
           </section>
 
@@ -359,15 +359,15 @@ export const MeetDeveloperVfxModal: React.FC<MeetDeveloperVfxModalProps> = ({
               </div>
               <div className="space-y-0.5 text-xs">
                 <div className="font-bold text-white">
-                  © 2026 Ashoka Media Technology &amp; Ashoka Cable TV Playout — N. N. Kanishq Kumar. All Rights Reserved.
+                  © 2026 Ashoka Media Tech &amp; Ashoka Playout — N. N. Kanishq Kumar. All Rights Reserved.
                 </div>
                 <p className="text-slate-400 text-[11px] leading-relaxed">
-                  Protected intellectual property of N. N. Kanishq Kumar (Ashoka Media Technology). Unauthorized copying, reverse engineering, rebranding, or commercial redistribution without written authorization is strictly prohibited under applicable copyright law.
+                  Protected intellectual property of N. N. Kanishq Kumar (Ashoka Media Tech). Unauthorized copying, reverse engineering, rebranding, or commercial redistribution without written authorization is strictly prohibited under applicable copyright law.
                 </p>
               </div>
             </div>
             <div className="text-[11px] font-mono text-slate-400 shrink-0">
-              ASHOKA MEDIA TECHNOLOGY
+              ASHOKA MEDIA TECH
             </div>
           </footer>
         </div>

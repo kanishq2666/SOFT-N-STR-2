@@ -280,7 +280,7 @@ export function compactPlayoutStateEnvelope(stateObj: any): any {
     ? stateObj.channels.slice(0, 1).map((ch: any) => compactChannel(ch, { keepActiveLiveState: false }))
     : [];
   const out: Record<string, any> = {
-    appName: stateObj.appName || 'ASHOKA CABLE TV PLAYOUT',
+    appName: stateObj.appName || 'ASHOKA PLAYOUT',
     updatedAt: stateObj.updatedAt || new Date().toISOString(),
     updatedAtMs: typeof stateObj.updatedAtMs === 'number' ? stateObj.updatedAtMs : Date.now(),
     everyNMinEnabled: Boolean(stateObj.everyNMinEnabled),

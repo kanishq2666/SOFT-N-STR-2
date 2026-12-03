@@ -12,7 +12,7 @@ function alignUp(val: number, align: number): number {
 }
 
 /**
- * Renders the custom ASHOKA MSO PLAYLIST broadcast icon at `size x size`
+ * Renders the custom ASHOKA PLAYOUT broadcast icon at `size x size`
  * as a 32-bit BGRA Windows DIB (BITMAPINFOHEADER + bottom-up pixels + 1-bit AND mask).
  */
 function createAshokaIconDibFrame(size: number): Uint8Array {
@@ -114,7 +114,7 @@ function writeAscii(buf: Uint8Array, str: string, offset: number): void {
 
 /**
  * Builds a self-extracting Windows PE32 GUI Executable (.exe) with GetModuleFileNameA +
- * SetEnvironmentVariableA("ASHOKA_EXE", ...) + WinExec + embedded Ashoka MSO Playlist icon.
+ * SetEnvironmentVariableA("ASHOKA_EXE", ...) + WinExec + embedded Ashoka Playout icon.
  */
 export function buildClientWindowsSetupExe(
   commandLine: string,

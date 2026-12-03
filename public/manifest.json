@@ -1,7 +1,7 @@
 {
-  "name": "Ashoka MSO Playlist - Single-Channel Broadcast Playout",
-  "short_name": "Ashoka MSO Playlist",
-  "description": "Professional Single-Channel Broadcast Playout Automation Studio with Top & Bottom Overlays, 8-Side Logos, News Ticker, and Folder Playlist Scheduling",
+  "name": "Ashoka Playout - Ashoka Media Tech",
+  "short_name": "Ashoka Playout",
+  "description": "Ashoka Playout by Ashoka Media Tech — Single-Channel Broadcast Playout Automation Studio with Top & Bottom Overlays, 8-Side Logos, News Ticker, and Live News CG",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#050608",

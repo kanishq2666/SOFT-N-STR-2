@@ -1265,6 +1265,22 @@ export function shouldUseDirectHardwareDisplayPlayback(ch: TVChannel | null | un
       return false;
     }
 
+    if (activeCard.template === 'custom_cg' && activeCard.customCgTemplate?.layers) {
+      const hasUnpersistedCustomLayer = activeCard.customCgTemplate.layers.some((l) => {
+        if (!l || l.visible === false) return false;
+        if (l.type !== 'video' && l.type !== 'image' && l.type !== 'swf_flash') return false;
+        const mUrl = String(l.mediaUrl || '').trim();
+        const sUrl = String(l.serverUrl || '').trim();
+        return (
+          mUrl.startsWith('blob:') &&
+          (!sUrl || sUrl.startsWith('blob:') || sUrl.startsWith('/api/media/by-name/'))
+        );
+      });
+      if (hasUnpersistedCustomLayer) {
+        return false;
+      }
+    }
+
     if (
       activeCard.sourceType === 'youtube' ||
       activeCard.sourceType === 'hls' ||

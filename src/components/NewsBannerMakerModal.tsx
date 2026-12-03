@@ -860,6 +860,88 @@ export const NewsBannerMakerModal: React.FC<NewsBannerMakerModalProps> = ({
                       ))}
                     </select>
                   </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      Breaking box mode
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyConfigUpdate((prev) => ({
+                            ...prev,
+                            breaking: {
+                              ...prev.breaking,
+                              showBgBox: true,
+                              transparentTextOnly: false,
+                            },
+                          }))
+                        }
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          config.breaking.showBgBox !== false && !config.breaking.transparentTextOnly
+                            ? 'bg-emerald-600 border-emerald-400 text-white'
+                            : 'bg-[#0f1626] border-[#2b3954] text-slate-300'
+                        }`}
+                      >
+                        With Box BG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyConfigUpdate((prev) => ({
+                            ...prev,
+                            breaking: {
+                              ...prev.breaking,
+                              showBgBox: false,
+                              transparentTextOnly: true,
+                            },
+                          }))
+                        }
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          config.breaking.showBgBox === false || config.breaking.transparentTextOnly
+                            ? 'bg-amber-500 border-amber-300 text-black'
+                            : 'bg-[#0f1626] border-[#2b3954] text-slate-300'
+                        }`}
+                      >
+                        Transparent Text
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <ColorBarInput
+                      label="Text 2nd color"
+                      value={config.breaking.textColor2 || config.breaking.textColor}
+                      fallbackHex="#facc15"
+                      onChange={(v) =>
+                        applyConfigUpdate((prev) => ({
+                          ...prev,
+                          breaking: { ...prev.breaking, textColor2: v },
+                        }))
+                      }
+                    />
+                    <ColorBarInput
+                      label="BG 2nd color"
+                      value={config.breaking.bgColor2 || config.breaking.bgColor}
+                      fallbackHex="#7f1d1d"
+                      onChange={(v) =>
+                        applyConfigUpdate((prev) => ({
+                          ...prev,
+                          breaking: { ...prev.breaking, bgColor2: v },
+                        }))
+                      }
+                    />
+                    <ColorBarInput
+                      label="Outline color"
+                      value={config.breaking.strokeColor || '#000000'}
+                      fallbackHex="#000000"
+                      onChange={(v) =>
+                        applyConfigUpdate((prev) => ({
+                          ...prev,
+                          breaking: { ...prev.breaking, strokeColor: v },
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -1278,7 +1360,7 @@ export const NewsBannerMakerModal: React.FC<NewsBannerMakerModalProps> = ({
             {/* TAB 5: STYLE */}
             {activeTab === 'style' && (
               <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
                   <ColorBarInput
                     label="Main bg color 1"
                     value={config.style.bgColor1}
@@ -1302,7 +1384,7 @@ export const NewsBannerMakerModal: React.FC<NewsBannerMakerModalProps> = ({
                     }
                   />
                   <ColorBarInput
-                    label="Text color"
+                    label="Text color 1"
                     value={config.style.textColor}
                     fallbackHex="#ffffff"
                     onChange={(v) =>
@@ -1312,6 +1394,99 @@ export const NewsBannerMakerModal: React.FC<NewsBannerMakerModalProps> = ({
                       }))
                     }
                   />
+                  <ColorBarInput
+                    label="Text color 2"
+                    value={config.style.textColor2 || config.style.textColor}
+                    fallbackHex="#fde047"
+                    onChange={(v) =>
+                      applyConfigUpdate((prev) => ({
+                        ...prev,
+                        style: { ...prev.style, textColor2: v },
+                      }))
+                    }
+                  />
+                  <ColorBarInput
+                    label="Outline color"
+                    value={config.style.textStrokeColor || '#000000'}
+                    fallbackHex="#000000"
+                    onChange={(v) =>
+                      applyConfigUpdate((prev) => ({
+                        ...prev,
+                        style: { ...prev.style, textStrokeColor: v },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      Headline background box
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyConfigUpdate((prev) => ({
+                            ...prev,
+                            style: {
+                              ...prev.style,
+                              showBgBox: true,
+                              transparentTextOnly: false,
+                            },
+                          }))
+                        }
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          config.style.showBgBox !== false && !config.style.transparentTextOnly
+                            ? 'bg-emerald-600 border-emerald-400 text-white'
+                            : 'bg-[#0f1626] border-[#2b3954] text-slate-300'
+                        }`}
+                      >
+                        With Background Box
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyConfigUpdate((prev) => ({
+                            ...prev,
+                            style: {
+                              ...prev.style,
+                              showBgBox: false,
+                              transparentTextOnly: true,
+                            },
+                          }))
+                        }
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          config.style.showBgBox === false || config.style.transparentTextOnly
+                            ? 'bg-amber-500 border-amber-300 text-black'
+                            : 'bg-[#0f1626] border-[#2b3954] text-slate-300'
+                        }`}
+                      >
+                        Transparent Text Only
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">Headline text effect</div>
+                    <select
+                      value={config.style.textEffect || 'none'}
+                      onChange={(e) =>
+                        applyConfigUpdate((prev) => ({
+                          ...prev,
+                          style: {
+                            ...prev.style,
+                            textEffect: e.target.value as NewsBannerTextEffect,
+                          },
+                        }))
+                      }
+                      className="w-full bg-[#0f1626] border border-[#2b3954] rounded-lg px-3 py-2 text-xs text-white font-semibold"
+                    >
+                      {NEWS_BANNER_TEXT_EFFECTS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-medium text-slate-400">
                       News font size <span className="tabular-nums text-white">{config.style.fontSize}px</span>
@@ -1645,6 +1820,110 @@ export const NewsBannerMakerModal: React.FC<NewsBannerMakerModalProps> = ({
                       }))
                     }
                   />
+                  <ColorBarInput
+                    label="Title bg 2nd color"
+                    value={config.bottomFlash.titleBgColor2 || config.bottomFlash.titleBgColor}
+                    fallbackHex="#450a0a"
+                    onChange={(v) =>
+                      applyConfigUpdate((prev) => ({
+                        ...prev,
+                        bottomFlash: { ...prev.bottomFlash, titleBgColor2: v },
+                      }))
+                    }
+                  />
+                  <ColorBarInput
+                    label="Text 2nd color"
+                    value={config.bottomFlash.textColor2 || config.bottomFlash.textColor}
+                    fallbackHex="#facc15"
+                    onChange={(v) =>
+                      applyConfigUpdate((prev) => ({
+                        ...prev,
+                        bottomFlash: { ...prev.bottomFlash, textColor2: v },
+                      }))
+                    }
+                  />
+                  <ColorBarInput
+                    label="Outline color"
+                    value={config.bottomFlash.textStrokeColor || '#000000'}
+                    fallbackHex="#000000"
+                    onChange={(v) =>
+                      applyConfigUpdate((prev) => ({
+                        ...prev,
+                        bottomFlash: { ...prev.bottomFlash, textStrokeColor: v },
+                      }))
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      Bottom strip box mode
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyConfigUpdate((prev) => ({
+                            ...prev,
+                            bottomFlash: {
+                              ...prev.bottomFlash,
+                              showBgBox: true,
+                              transparentTextOnly: false,
+                            },
+                          }))
+                        }
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          config.bottomFlash.showBgBox !== false && !config.bottomFlash.transparentTextOnly
+                            ? 'bg-emerald-600 border-emerald-400 text-white'
+                            : 'bg-[#0f1626] border-[#2b3954] text-slate-300'
+                        }`}
+                      >
+                        With Box BG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyConfigUpdate((prev) => ({
+                            ...prev,
+                            bottomFlash: {
+                              ...prev.bottomFlash,
+                              showBgBox: false,
+                              transparentTextOnly: true,
+                            },
+                          }))
+                        }
+                        className={`px-2 py-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          config.bottomFlash.showBgBox === false || config.bottomFlash.transparentTextOnly
+                            ? 'bg-amber-500 border-amber-300 text-black'
+                            : 'bg-[#0f1626] border-[#2b3954] text-slate-300'
+                        }`}
+                      >
+                        Transparent Text
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">Flash text effect</div>
+                    <select
+                      value={config.bottomFlash.textEffect || 'none'}
+                      onChange={(e) =>
+                        applyConfigUpdate((prev) => ({
+                          ...prev,
+                          bottomFlash: {
+                            ...prev.bottomFlash,
+                            textEffect: e.target.value as NewsBannerTextEffect,
+                          },
+                        }))
+                      }
+                      className="w-full bg-[#0f1626] border border-[#2b3954] rounded-lg px-3 py-2 text-xs text-white font-semibold"
+                    >
+                      {NEWS_BANNER_TEXT_EFFECTS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-medium text-slate-400">
                       Font size <span className="tabular-nums text-white">{config.bottomFlash.fontSize}px</span>

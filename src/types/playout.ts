@@ -795,7 +795,17 @@ export type NewsBannerBgEffect =
   | 'neon'
   | 'solid';
 
-export type NewsBannerTextEffect = 'flash' | 'pulse' | 'glow' | 'bounce' | 'none';
+export type NewsBannerTextEffect =
+  | 'flash'
+  | 'pulse'
+  | 'glow'
+  | 'bounce'
+  | 'gradient'
+  | 'outline'
+  | 'shimmer'
+  | 'wave'
+  | 'zoom'
+  | 'none';
 export type NewsBannerTransition = 'slide_up' | 'fade' | 'cut' | 'zoom';
 
 export interface NewsBannerItem {
@@ -827,7 +837,12 @@ export interface NewsBannerConfig {
   breaking: {
     text: string;
     textColor: string;
+    textColor2?: string;
     bgColor: string;
+    bgColor2?: string;
+    strokeColor?: string;
+    showBgBox?: boolean;
+    transparentTextOnly?: boolean;
     fontSize: number;
     introDurationSec: number;
     bold: boolean;
@@ -863,6 +878,12 @@ export interface NewsBannerConfig {
     bgColor1: string;
     bgColor2: string;
     textColor: string;
+    textColor2?: string;
+    textStrokeColor?: string;
+    textShadowColor?: string;
+    textEffect?: NewsBannerTextEffect;
+    showBgBox?: boolean;
+    transparentTextOnly?: boolean;
     fontSize: number;
     bold: boolean;
     bgEffect: NewsBannerBgEffect;
@@ -873,9 +894,16 @@ export interface NewsBannerConfig {
   bottomFlash: {
     show: boolean;
     textColor: string;
+    textColor2?: string;
     bgColor: string;
+    bgColor2?: string;
     titleColor: string;
     titleBgColor: string;
+    titleBgColor2?: string;
+    textStrokeColor?: string;
+    showBgBox?: boolean;
+    transparentTextOnly?: boolean;
+    textEffect?: NewsBannerTextEffect;
     fontSize: number;
     fontFamily?: string;
     bold: boolean;
@@ -1003,6 +1031,10 @@ export interface NewsCardCgLayer {
   textAlign?: 'left' | 'center' | 'right';
   textCase?: 'original' | 'upper' | 'lower' | 'title';
   textColor?: string;
+  textColor2?: string;
+  textEffect?: NewsCardTextEffect;
+  showBgBox?: boolean;
+  transparentTextOnly?: boolean;
   strokeWidth?: number;
   strokeColor?: string;
   shadowEnabled?: boolean;
@@ -1093,10 +1125,15 @@ export interface NewsCardCGStyle {
   glitterIntensity?: number; // 0..100
   textEffect?: NewsCardTextEffect;
   cardBgColor: string;
+  cardBgColor2?: string;
   cardTextColor: string;
+  cardTextColor2?: string;
   cardBorderColor: string;
   cardRadius: number;
   cardShadow: boolean;
+  showCardBgBox?: boolean;
+  transparentCardBox?: boolean;
+  textShadowColor?: string;
   flashBoxText?: string;
   flashBoxBg?: string;
   flashBoxColor?: string;

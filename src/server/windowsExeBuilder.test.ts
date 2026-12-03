@@ -38,7 +38,7 @@ function assertValidPe32GuiExe(buf: Buffer, label: string) {
   );
   const rsrcUtf16 = buf.toString('utf16le', 0x1000, Math.min(buf.length, 0x6000));
   assert.ok(rsrcUtf16.includes('VS_VERSION_INFO'), `${label} must embed VS_VERSION_INFO`);
-  assert.ok(rsrcUtf16.includes('Ashoka Media Technology'), `${label} must embed CompanyName in RT_VERSION`);
+  assert.ok(rsrcUtf16.includes('Ashoka Media Tech'), `${label} must embed CompanyName in RT_VERSION`);
 }
 
 describe('windowsExeBuilder installer, icon & uninstaller', () => {
@@ -58,10 +58,12 @@ describe('windowsExeBuilder installer, icon & uninstaller', () => {
     assert.ok(text.includes('powershell.exe -STA'), 'Uninstall.exe launches PowerShell in STA mode');
   });
 
-  it('generateUninstallBat cleans both Ashoka Cable TV Playout and legacy shortcuts & registry', () => {
+  it('generateUninstallBat cleans both Ashoka Playout and legacy shortcuts & registry', () => {
     const bat = generateUninstallBat();
+    assert.ok(bat.includes('Ashoka Playout.lnk'));
     assert.ok(bat.includes('Ashoka Cable TV Playout.lnk'));
     assert.ok(bat.includes('Ashoka MSO Playlist.lnk'));
+    assert.ok(bat.includes('Uninstall\\AshokaPlayout'));
     assert.ok(bat.includes('Uninstall\\Ashoka_MSO_Playlist'));
     assert.ok(bat.includes('Uninstall\\Ashoka_Cable_TV_Playout'));
   });
@@ -82,8 +84,8 @@ describe('windowsExeBuilder installer, icon & uninstaller', () => {
 
     const latin1 = exe.toString('latin1');
     assert.ok(latin1.includes('<<<ASHOKA_PS1_START>>>'), 'must embed PS1 installer script');
-    assert.ok(latin1.includes('Ashoka Cable TV Playout 5.0 Setup'), 'setup wizard title updated');
-    assert.ok(latin1.includes('Ashoka Media Technology'), 'publisher updated to Ashoka Media Technology');
+    assert.ok(latin1.includes('Ashoka Playout Setup'), 'setup wizard title updated');
+    assert.ok(latin1.includes('Ashoka Media Tech'), 'publisher updated to Ashoka Media Tech');
     assert.ok(latin1.includes('ExtractAssociatedIcon($env:ASHOKA_EXE)'), 'setup form assigns Ashoka EXE icon');
     assert.ok(latin1.includes('if (-not (Test-AshokaAdmin)) { return }'), 'setup must skip UAC-prompting WebView2 bootstrapper when non-admin');
 
@@ -111,7 +113,11 @@ describe('windowsExeBuilder installer, icon & uninstaller', () => {
     assert.ok(src.includes('"/api/media/register-local"'), 'must expose /api/media/register-local');
     assert.ok(src.includes('"/api/media/local-file"'), 'must expose /api/media/local-file');
     assert.ok(src.includes('"media_registry.json"'), 'must persist native paths in media_registry.json');
-    assert.ok(src.includes('AshokaBackendServer_v14.dll'), 'must bump backend DLL version to v14 and clean older DLLs');
+    assert.ok(src.includes('AshokaBackendServer_v16.dll'), 'must bump backend DLL version to v16 and clean older DLLs');
+    assert.ok(src.includes('"/api/display/camera-frame"'), 'C# backend must expose /api/display/camera-frame relay');
+    assert.ok(src.includes('HandleCameraFrame'), 'C# backend must implement HandleCameraFrame');
+    assert.ok(src.includes('"/api/news-card-cg/templates"'), 'C# backend must expose /api/news-card-cg/templates CRUD');
+    assert.ok(src.includes('HandleNewsCardCgTemplates'), 'C# backend must implement HandleNewsCardCgTemplates');
     assert.ok(src.includes('-PrecompileOnly'), 'installer must precompile backend DLL during setup for instant i3-i7 launch');
     assert.ok(src.includes('KillTrackedOutputChildren(false)'), 'opening 2nd Display must not kill active live RTMP/VLC streams');
     assert.ok(src.includes('KillTrackedOutputChildren(true)'), 'exiting app must cleanly terminate all child windows and media processes');
@@ -145,7 +151,7 @@ describe('windowsExeBuilder installer, icon & uninstaller', () => {
     assert.ok(src.includes('DetectPreferredHwH264Encoder'), 'must auto-detect GPU NVENC/QSV/AMF encoders');
     assert.ok(src.includes('FindVlcTool'), 'must support VLC CLI fallback and explicit VLC mode');
     assert.ok(src.includes('obs-studio'), 'must discover media tools installed alongside OBS Studio / VLC');
-    assert.ok(src.includes('LastWriteTimeUtc'), 'must auto-recompile Ashoka_MSO_Playlist.exe when AshokaHost.cs is newer');
+    assert.ok(src.includes('LastWriteTimeUtc'), 'must auto-recompile AshokaPlayout.exe when AshokaHost.cs is newer');
     assert.ok(src.includes('ApartmentState.STA'), 'WinForms dialogs must run on STA thread');
     assert.ok(src.includes('_vlc.mp4'), 'HandleMediaByName must match transcoded _vlc.mp4 files');
 

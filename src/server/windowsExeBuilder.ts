@@ -2,7 +2,7 @@
  * Native Windows PE32 (.exe), Multi-Resolution Icon (.ico), and
  * 100% Self-Contained Offline + Online Setup.exe Builder (ZERO LOGIN REQUIRED)
  *
- * Builds genuine Windows GUI Executables (Setup.exe & Ashoka_MSO_Playlist.exe)
+ * Builds genuine Windows GUI Executables (Setup.exe & AshokaPlayout.exe)
  * with embedded RT_ICON & RT_GROUP_ICON resources, plus an embedded ZIP archive
  * containing the compiled React application, all 6 channel MP4 videos, custom icon,
  * and local offline OBS-style installer wizard so the software installs and runs
@@ -389,8 +389,8 @@ export interface Pe32ExeMetadata {
 export function buildDefaultWindowsManifestXml(processorArchitecture = 'x86'): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="5.0.0.0" processorArchitecture="${processorArchitecture}" name="Ashoka.CableTV.Playout" type="win32"/>
-  <description>Ashoka Cable TV Playout Broadcast Studio</description>
+  <assemblyIdentity version="1.0.0.0" processorArchitecture="${processorArchitecture}" name="Ashoka.Playout" type="win32"/>
+  <description>Ashoka Playout</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
@@ -458,9 +458,9 @@ function buildWin32VersionInfoBuffer(meta: Pe32ExeMetadata): Buffer {
   const fixedInfo = Buffer.alloc(52, 0);
   fixedInfo.writeUInt32LE(0xfeef04bd, 0); // dwSignature
   fixedInfo.writeUInt32LE(0x00010000, 4); // dwStrucVersion
-  fixedInfo.writeUInt32LE(0x00050000, 8); // dwFileVersionMS (5.0)
+  fixedInfo.writeUInt32LE(0x00010000, 8); // dwFileVersionMS (1.0)
   fixedInfo.writeUInt32LE(0x00000000, 12); // dwFileVersionLS (0.0)
-  fixedInfo.writeUInt32LE(0x00050000, 16); // dwProductVersionMS (5.0)
+  fixedInfo.writeUInt32LE(0x00010000, 16); // dwProductVersionMS (1.0)
   fixedInfo.writeUInt32LE(0x00000000, 20); // dwProductVersionLS (0.0)
   fixedInfo.writeUInt32LE(0x0000003f, 24); // dwFileFlagsMask
   fixedInfo.writeUInt32LE(0x00000000, 28); // dwFileFlags
@@ -469,13 +469,13 @@ function buildWin32VersionInfoBuffer(meta: Pe32ExeMetadata): Buffer {
   fixedInfo.writeUInt32LE(0x00000000, 40); // dwFileSubtype
 
   const strings: Array<[string, string]> = [
-    ['CompanyName', 'Ashoka Media Technology'],
-    ['FileDescription', meta.fileDescription || 'Ashoka Cable TV Playout'],
-    ['FileVersion', meta.fileVersion || '5.0.0.0'],
-    ['InternalName', 'ashokacabletvplayout'],
+    ['CompanyName', 'Ashoka Media Tech'],
+    ['FileDescription', meta.fileDescription || 'Ashoka Playout'],
+    ['FileVersion', meta.fileVersion || '1.0.0.0'],
+    ['InternalName', 'ashokaplayout'],
     ['OriginalFilename', meta.originalFilename || 'ashokacabletvplayout.settop.exe'],
-    ['ProductName', meta.productName || 'Ashoka Cable TV Playout'],
-    ['ProductVersion', meta.fileVersion || '5.0.0.0'],
+    ['ProductName', meta.productName || 'Ashoka Playout'],
+    ['ProductVersion', meta.fileVersion || '1.0.0.0'],
   ];
 
   const stringBlocks = strings.map(([k, v]) => {
@@ -817,7 +817,7 @@ export function buildWindowsGuiExeWithIcon(
 
 /**
  * Generates a 100% Local Offline + Online OBS Studio-style Windows Setup Wizard (.hta)
- * Runs directly from `%LOCALAPPDATA%\Ashoka_MSO_Playlist\OBS_Setup_Wizard.hta` on disk
+ * Runs directly from `%LOCALAPPDATA%\AshokaPlayout\OBS_Setup_Wizard.hta` on disk
  * so it NEVER connects to any remote URL and NEVER asks for any login!
  */
 /**
@@ -834,11 +834,11 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
   return `<!DOCTYPE html>
 <html>
 <head>
-  <title>Ashoka MSO Playlist 5.0.0 Setup</title>
+  <title>Ashoka Playout Setup</title>
   <meta http-equiv="x-ua-compatible" content="ie=edge" />
   <HTA:APPLICATION
-    ID="AshokaMSOPlaylistSetupWizard"
-    APPLICATIONNAME="Ashoka MSO Playlist Setup"
+    ID="AshokaPlayoutSetupWizard"
+    APPLICATIONNAME="Ashoka Playout Setup"
     BORDER="dialog"
     BORDERSTYLE="FixedDialog"
     CAPTION="yes"
@@ -848,7 +848,7 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
     SHOWINTASKBAR="yes"
     SINGLEINSTANCE="yes"
     SYSMENU="yes"
-    VERSION="5.0.0"
+    VERSION="1.0.0"
     SCROLL="no"
   />
   <style>
@@ -1143,29 +1143,29 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
       try {
         var shell = new ActiveXObject("WScript.Shell");
         var fso = new ActiveXObject("Scripting.FileSystemObject");
-        var installDir = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\\\Ashoka_MSO_Playlist";
+        var installDir = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\\\AshokaPlayout";
         var appHtml = installDir + "\\\\app\\\\index.html";
-        var appExe = installDir + "\\\\Ashoka_MSO_Playlist.exe";
+        var appExe = installDir + "\\\\AshokaPlayout.exe";
         var icoPath = installDir + "\\\\app\\\\assets\\\\ashoka-icon.ico";
 
         if (document.getElementById("chkDesktop").checked) {
-          var deskLnk = shell.SpecialFolders("Desktop") + "\\\\Ashoka MSO Playlist.lnk";
+          var deskLnk = shell.SpecialFolders("Desktop") + "\\\\Ashoka Playout.lnk";
           var sc = shell.CreateShortcut(deskLnk);
           sc.TargetPath = appExe;
           sc.WorkingDirectory = installDir;
-          sc.Description = "Ashoka MSO Playlist - Single-Channel Broadcast Studio";
+          sc.Description = "Ashoka Playout - Single-Channel Broadcast Studio";
           sc.IconLocation = fso.FileExists(appExe) ? (appExe + ",0") : icoPath;
           sc.Save();
         }
 
         if (document.getElementById("chkStartMenu").checked) {
-          var smFolder = shell.SpecialFolders("Programs") + "\\\\Ashoka MSO Playlist";
+          var smFolder = shell.SpecialFolders("Programs") + "\\\\Ashoka Playout";
           if (!fso.FolderExists(smFolder)) { fso.CreateFolder(smFolder); }
-          var smLnk = smFolder + "\\\\Ashoka MSO Playlist.lnk";
+          var smLnk = smFolder + "\\\\Ashoka Playout.lnk";
           var sc2 = shell.CreateShortcut(smLnk);
           sc2.TargetPath = appExe;
           sc2.WorkingDirectory = installDir;
-          sc2.Description = "Ashoka MSO Playlist - Single-Channel Broadcast Studio";
+          sc2.Description = "Ashoka Playout - Single-Channel Broadcast Studio";
           sc2.IconLocation = fso.FileExists(appExe) ? (appExe + ",0") : icoPath;
           sc2.Save();
         }
@@ -1186,8 +1186,8 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
       <div class="logo-box">
         <img src="${iconSrc}" alt="Ashoka Icon" />
       </div>
-      <div class="brand-title">ASHOKA MSO PLAYLIST</div>
-      <div class="brand-sub">Setup Wizard v5.0.0</div>
+      <div class="brand-title">ASHOKA PLAYOUT</div>
+      <div class="brand-sub">Ashoka Media Tech</div>
 
       <div class="step-list">
         <div id="badge1" class="step-badge active">1. Welcome</div>
@@ -1201,13 +1201,13 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
       <div class="content-pane">
         <!-- Step 1: Welcome -->
         <div id="stepSection1" class="step-section current">
-          <h1>Welcome to Ashoka MSO Playlist Setup</h1>
+          <h1>Welcome to Ashoka Playout Setup</h1>
           <p class="subtitle">
-            This wizard will guide you through installing <b>Ashoka MSO Playlist v5.0</b> on your Windows PC.<br/>
+            This wizard will guide you through installing <b>Ashoka Playout</b> on your Windows PC.<br/>
             It runs <b>100% Offline and Online with ZERO Login required</b>.
           </p>
           <div class="feature-box">
-            <div class="feature-item">&#10004; <b>Dedicated Single-Channel MSO Playout Engine:</b> Seamless loop &amp; live switching</div>
+            <div class="feature-item">&#10004; <b>Dedicated Single-Channel Broadcast Playout Engine:</b> Seamless loop &amp; live switching</div>
             <div class="feature-item">&#10004; <b>Display &amp; Window Capture:</b> Direct live capture of full desktop &amp; any open app window</div>
             <div class="feature-item">&#10004; <b>Built-in Offline HTTP Playout Server:</b> Auto-saves playlist states &amp; media locally</div>
             <div class="feature-item">&#10004; <b>Complete With Uninstaller:</b> Clean uninstaller utility included in Windows Control Panel</div>
@@ -1221,17 +1221,17 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
         <div id="stepSection2" class="step-section">
           <h1>License &amp; Offline Operation Agreement</h1>
           <p class="subtitle">
-            Please review the terms of the Ashoka Digital Broadcast Systems offline software:
+            Please review the terms of the Ashoka Media Tech offline software:
           </p>
           <div class="license-box">
-            ASHOKA DIGITAL BROADCAST SYSTEMS END-USER LICENSE AGREEMENT<br/><br/>
-            1. 100% OFFLINE CAPABILITY: Ashoka MSO Playlist is designed to operate completely offline on this computer without requiring an active internet connection, user login, cloud authentication, or account registration.<br/><br/>
-            2. LOCAL STORAGE: All channel schedules, playlists, overlay logos, bottom banners, and media assets are stored safely on your local disk in %LOCALAPPDATA%\\Ashoka_MSO_Playlist.<br/><br/>
+            ASHOKA MEDIA TECH END-USER LICENSE AGREEMENT<br/><br/>
+            1. 100% OFFLINE CAPABILITY: Ashoka Playout is designed to operate completely offline on this computer without requiring an active internet connection, user login, cloud authentication, or account registration.<br/><br/>
+            2. LOCAL STORAGE: All channel schedules, playlists, overlay logos, bottom banners, and media assets are stored safely on your local disk in %LOCALAPPDATA%\\AshokaPlayout.<br/><br/>
             3. DISPLAY &amp; WINDOW CAPTURE: The software includes native live screen and application window capture drivers with automatic hardware acceleration.<br/><br/>
             4. UNINSTALLATION: A complete uninstaller is registered in Windows Control Panel (Add/Remove Programs) and can be executed at any time via Uninstall.exe or uninstall.bat.
           </div>
           <p style="font-size:11px;color:#10b981;">
-            &#10004; By continuing, you agree to run Ashoka MSO Playlist as your offline broadcast playout studio.
+            &#10004; By continuing, you agree to run Ashoka Playout as your offline broadcast playout studio.
           </p>
         </div>
 
@@ -1239,16 +1239,16 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
         <div id="stepSection3" class="step-section">
           <h1>Choose Install Location &amp; Components</h1>
           <p class="subtitle">
-            Select the destination folder and shortcuts for Ashoka MSO Playlist:
+            Select the destination folder and shortcuts for Ashoka Playout:
           </p>
           <label style="font-size:12px;color:#cbd5e1;display:block;margin-bottom:6px;">Destination Folder:</label>
           <div class="path-row">
-            <input type="text" class="path-input" value="%LOCALAPPDATA%\\Ashoka_MSO_Playlist" readonly="readonly" />
+            <input type="text" class="path-input" value="%LOCALAPPDATA%\\AshokaPlayout" readonly="readonly" />
           </div>
           <div class="feature-box" style="margin-top:10px;">
             <label class="chk-row">
               <input type="checkbox" id="chkCore" checked="checked" disabled="disabled" />
-              <b>Ashoka MSO Broadcast Engine (Required — 100% Offline)</b>
+              <b>Ashoka Playout Broadcast Engine (Required — 100% Offline)</b>
             </label>
             <label class="chk-row">
               <input type="checkbox" id="chkDesktop" checked="checked" />
@@ -1267,7 +1267,7 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
 
         <!-- Step 4: Complete & Launch -->
         <div id="stepSection4" class="step-section">
-          <h1>Ashoka MSO Playlist v5.0 Ready!</h1>
+          <h1>Ashoka Playout Ready!</h1>
           <p class="subtitle">
             Installation is complete. The software has been installed and configured on your PC.
           </p>
@@ -1275,7 +1275,7 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
 [SETUP] Extracting core offline playout bundle... OK
 [SETUP] Initializing local HTTP playout backend (127.0.0.1:38550)... OK
 [SETUP] Deploying Ruffle SWF WebAssembly engine... OK
-[SETUP] Registering native Windows PE32 launcher (Ashoka_MSO_Playlist.exe)... OK
+[SETUP] Registering native Windows PE32 launcher (AshokaPlayout.exe)... OK
 [SETUP] Creating Desktop & Start Menu shortcuts... OK
 [SETUP] Registering Uninstaller (Uninstall.exe & uninstall.bat)... OK
 [SETUP] Zero-login offline broadcast configuration active. READY!
@@ -1283,7 +1283,7 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
           <div style="margin-top:12px;">
             <label class="chk-row">
               <input type="checkbox" id="chkLaunch" checked="checked" />
-              <b>Launch Ashoka MSO Playlist Studio in FULL SCREEN now</b>
+              <b>Launch Ashoka Playout Studio in FULL SCREEN now</b>
             </label>
           </div>
         </div>
@@ -1291,7 +1291,7 @@ export function generateObsStyleInstallerHta(svgDataUri?: string): string {
 
       <div class="footer-bar">
         <span style="font-size:11px;color:#94a3b8;font-family:Consolas,monospace;">
-          Ashoka Digital Broadcast Systems
+          Ashoka Media Tech
         </span>
         <div>
           <button id="btnBack" class="btn" onclick="prevStep()" style="display:none;">&lt; Back</button>
@@ -1315,11 +1315,11 @@ export function generateUninstallerHta(svgDataUri?: string): string {
   return `<!DOCTYPE html>
 <html>
 <head>
-  <title>Ashoka MSO Playlist 5.0.0 Uninstall</title>
+  <title>Ashoka Playout Uninstall</title>
   <meta http-equiv="x-ua-compatible" content="ie=edge" />
   <HTA:APPLICATION
-    ID="AshokaMSOPlaylistUninstallerWizard"
-    APPLICATIONNAME="Ashoka MSO Playlist Uninstaller"
+    ID="AshokaPlayoutUninstallerWizard"
+    APPLICATIONNAME="Ashoka Playout Uninstaller"
     BORDER="dialog"
     BORDERSTYLE="FixedDialog"
     CAPTION="yes"
@@ -1329,7 +1329,7 @@ export function generateUninstallerHta(svgDataUri?: string): string {
     SHOWINTASKBAR="yes"
     SINGLEINSTANCE="yes"
     SYSMENU="yes"
-    VERSION="5.0.0"
+    VERSION="1.0.0"
     SCROLL="no"
   />
   <style>
@@ -1506,32 +1506,42 @@ export function generateUninstallerHta(svgDataUri?: string): string {
       try {
         var shell = new ActiveXObject("WScript.Shell");
         var fso = new ActiveXObject("Scripting.FileSystemObject");
-        var installDir = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\\\Ashoka_MSO_Playlist";
+        var installDir = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\\\AshokaPlayout";
+        var legacyDir = shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\\\Ashoka_MSO_Playlist";
 
         // 1. Terminate background processes
         try {
           shell.Run('powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-Process | Where-Object { $_.CommandLine -like \\'*offline_backend.ps1*\\' -or $_.MainWindowTitle -like \\'*Ashoka*\\' } | Stop-Process -Force -ErrorAction SilentlyContinue"', 0, true);
         } catch (e1) {}
 
-        // 2. Remove desktop shortcut
+        // 2. Remove desktop shortcuts
         try {
-          var deskLnk = shell.SpecialFolders("Desktop") + "\\\\Ashoka MSO Playlist.lnk";
-          if (fso.FileExists(deskLnk)) {
-            fso.DeleteFile(deskLnk, true);
-            log("[UNINSTALL] Removed Desktop shortcut: Ashoka MSO Playlist.lnk");
+          var deskDir = shell.SpecialFolders("Desktop");
+          var deskTargets = ["Ashoka Playout.lnk", "Ashoka Cable TV Playout.lnk", "Ashoka MSO Playlist.lnk"];
+          for (var di = 0; di < deskTargets.length; di++) {
+            var deskLnk = deskDir + "\\\\" + deskTargets[di];
+            if (fso.FileExists(deskLnk)) {
+              fso.DeleteFile(deskLnk, true);
+              log("[UNINSTALL] Removed Desktop shortcut: " + deskTargets[di]);
+            }
           }
         } catch (e2) {}
 
-        // 3. Remove start menu shortcut
+        // 3. Remove start menu shortcuts
         try {
-          var smFolder = shell.SpecialFolders("Programs") + "\\\\Ashoka MSO Playlist";
-          if (fso.FolderExists(smFolder)) {
-            fso.DeleteFolder(smFolder, true);
-            log("[UNINSTALL] Removed Start Menu program folder.");
+          var smBase = shell.SpecialFolders("Programs");
+          var smTargets = ["Ashoka Playout", "Ashoka Cable TV Playout", "Ashoka MSO Playlist"];
+          for (var si = 0; si < smTargets.length; si++) {
+            var smFolder = smBase + "\\\\" + smTargets[si];
+            if (fso.FolderExists(smFolder)) {
+              fso.DeleteFolder(smFolder, true);
+              log("[UNINSTALL] Removed Start Menu program folder: " + smTargets[si]);
+            }
           }
         } catch (e3) {}
 
         // 4. Remove Windows Registry Uninstall Entry
+        try { shell.RegDelete("HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\AshokaPlayout\\\\"); } catch (e4a) {}
         try {
           shell.RegDelete("HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Ashoka_MSO_Playlist\\\\");
           log("[UNINSTALL] Cleaned Windows Registry Add/Remove Programs entry.");
@@ -1552,7 +1562,7 @@ export function generateUninstallerHta(svgDataUri?: string): string {
         } catch (e6) {}
 
         log("\\n[UNINSTALL] UNINSTALLATION COMPLETE!");
-        log("Ashoka MSO Playlist was successfully removed from your computer.");
+        log("Ashoka Playout was successfully removed from your computer.");
 
         var btnClose = document.getElementById("btnClose");
         if (btnClose) btnClose.style.display = "inline";
@@ -1570,7 +1580,7 @@ export function generateUninstallerHta(svgDataUri?: string): string {
       <div class="logo-box">
         <img src="${iconSrc}" alt="Ashoka Icon" />
       </div>
-      <div class="brand-title">ASHOKA MSO PLAYLIST</div>
+      <div class="brand-title">ASHOKA PLAYOUT</div>
       <div class="brand-sub">Uninstaller Wizard</div>
 
       <div class="step-badge active">1. Uninstall Confirmation</div>
@@ -1580,9 +1590,9 @@ export function generateUninstallerHta(svgDataUri?: string): string {
     <div class="main-area">
       <div class="content-pane">
         <div id="viewConfirm">
-          <h1>Uninstall Ashoka MSO Playlist v5.0</h1>
+          <h1>Uninstall Ashoka Playout</h1>
           <p class="subtitle">
-            Are you sure you want to completely remove <b>Ashoka MSO Playlist</b> and all of its components from your PC?
+            Are you sure you want to completely remove <b>Ashoka Playout</b> and all of its components from your PC?
           </p>
           <div class="feature-box">
             <label class="chk-row">
@@ -1614,7 +1624,7 @@ export function generateUninstallerHta(svgDataUri?: string): string {
 
       <div class="footer-bar">
         <span style="font-size:11px;color:#94a3b8;font-family:Consolas,monospace;">
-          Uninstall Location: %LOCALAPPDATA%\\Ashoka_MSO_Playlist
+          Uninstall Location: %LOCALAPPDATA%\\AshokaPlayout
         </span>
         <div>
           <button id="btnUninstall" class="btn btn-danger" onclick="doUninstall()">Uninstall Now</button>
@@ -1635,16 +1645,21 @@ export function generateUninstallBat(): string {
   return `@echo off
 setlocal
 echo ========================================================
-echo   ASHOKA MSO PLAYLIST - UNINSTALLER
+echo   ASHOKA PLAYOUT - UNINSTALLER
 echo ========================================================
 echo.
-echo Stopping Ashoka MSO Playlist desktop application and background services...
+echo Stopping Ashoka Playout desktop application and background services...
+taskkill /F /IM AshokaPlayout.exe >nul 2>&1
 taskkill /F /IM Ashoka_MSO_Playlist.exe >nul 2>&1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*offline_backend.ps1*' -or $_.Name -eq 'Ashoka_MSO_Playlist.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*offline_backend.ps1*' -or $_.Name -eq 'AshokaPlayout.exe' -or $_.Name -eq 'Ashoka_MSO_Playlist.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 
 echo Removing desktop and start menu shortcuts...
+del /f /q "%USERPROFILE%\\Desktop\\Ashoka Playout.lnk" >nul 2>&1
 del /f /q "%USERPROFILE%\\Desktop\\Ashoka Cable TV Playout.lnk" >nul 2>&1
 del /f /q "%USERPROFILE%\\Desktop\\Ashoka MSO Playlist.lnk" >nul 2>&1
+del /f /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka Playout\\Ashoka Playout.lnk" >nul 2>&1
+del /f /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka Playout\\Uninstall Ashoka Playout.lnk" >nul 2>&1
+rmdir /s /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka Playout" >nul 2>&1
 del /f /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka Cable TV Playout\\Ashoka Cable TV Playout.lnk" >nul 2>&1
 del /f /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka Cable TV Playout\\Uninstall Ashoka Cable TV Playout.lnk" >nul 2>&1
 rmdir /s /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka Cable TV Playout" >nul 2>&1
@@ -1653,24 +1668,28 @@ del /f /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka MSO Playl
 rmdir /s /q "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Ashoka MSO Playlist" >nul 2>&1
 
 echo Cleaning Windows Registry uninstaller entries...
+reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AshokaPlayout" /f >nul 2>&1
+reg delete "HKCU\\Software\\AshokaPlayout" /f >nul 2>&1
 reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ashoka_MSO_Playlist" /f >nul 2>&1
 reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ashoka_Cable_TV_Playout" /f >nul 2>&1
 
 echo Removing application files...
-set "APP_DIR=%LOCALAPPDATA%\\Ashoka_MSO_Playlist"
-if exist "%APP_DIR%" (
-  rd /s /q "%APP_DIR%\\app" >nul 2>&1
-  rd /s /q "%APP_DIR%\\webview_data" >nul 2>&1
-  for /d %%D in ("%APP_DIR%\\webview_data_display_*") do rd /s /q "%%D" >nul 2>&1
-  rd /s /q "%APP_DIR%\\profile" >nul 2>&1
-  rd /s /q "%APP_DIR%\\profile_out2" >nul 2>&1
-  rd /s /q "%APP_DIR%\\uploads" >nul 2>&1
-  rd /s /q "%APP_DIR%\\data" >nul 2>&1
-  del /f /q "%APP_DIR%\\*.*" >nul 2>&1
+for %%A in ("%LOCALAPPDATA%\\AshokaPlayout" "%LOCALAPPDATA%\\Ashoka_MSO_Playlist") do (
+  if exist "%%~A" (
+    rd /s /q "%%~A\\app" >nul 2>&1
+    rd /s /q "%%~A\\webview_data" >nul 2>&1
+    for /d %%D in ("%%~A\\webview_data_display_*") do rd /s /q "%%D" >nul 2>&1
+    rd /s /q "%%~A\\profile" >nul 2>&1
+    rd /s /q "%%~A\\profile_out2" >nul 2>&1
+    rd /s /q "%%~A\\uploads" >nul 2>&1
+    rd /s /q "%%~A\\data" >nul 2>&1
+    del /f /q "%%~A\\*.*" >nul 2>&1
+    rd "%%~A" >nul 2>&1
+  )
 )
 
 echo.
-echo Ashoka MSO Playlist uninstallation complete.
+echo Ashoka Playout uninstallation complete.
 echo.
 pause
 `;
@@ -1725,7 +1744,7 @@ export function buildSelfContainedOfflineHtml(rootDir: string): {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ASHOKA MSO PLAYLIST — Single-Channel Broadcast Playout Studio</title>
+    <title>ASHOKA PLAYOUT — Single-Channel Broadcast Playout Studio</title>
     <link rel="icon" type="image/svg+xml" href="${svgDataUri}" />
     <script>window.__ASHOKA_INSTALLED_SOFTWARE__ = true;</script>
     <style>${cssContent}</style>
@@ -1766,14 +1785,14 @@ function getDistMaxMtimeMs(rootDir: string): number {
 
 /**
  * Reliable Windows native desktop app launcher (`app/launch.ps1`):
- * Starts `offline_backend.ps1` if port 38550 is closed, ensures `Ashoka_MSO_Playlist.exe`
+ * Starts `offline_backend.ps1` if port 38550 is closed, ensures `AshokaPlayout.exe`
  * (native WinForms + embedded WebView2 executable) is compiled, and launches it directly
  * with zero browser bars or Microsoft Edge browser windows.
  */
 function generateLaunchPs1(): string {
   return `
 $ErrorActionPreference = 'SilentlyContinue'
-$InstallDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
+$InstallDir = Join-Path $env:LOCALAPPDATA 'AshokaPlayout'
 if ($PSScriptRoot) {
   $parentDir = Split-Path $PSScriptRoot -Parent
   if ($parentDir -and (Test-Path (Join-Path $parentDir 'app\\index.html'))) {
@@ -1803,7 +1822,7 @@ function Test-BackendReady {
 function Ensure-AshokaNativeHostExe([string]$RootDir) {
   $aDir = Join-Path $RootDir 'app'
   $csFile = Join-Path $aDir 'AshokaHost.cs'
-  $outExe = Join-Path $RootDir 'Ashoka_MSO_Playlist.exe'
+  $outExe = Join-Path $RootDir 'AshokaPlayout.exe'
   $coreSrc = Join-Path $aDir 'Microsoft.Web.WebView2.Core.dll'
   $wfSrc = Join-Path $aDir 'Microsoft.Web.WebView2.WinForms.dll'
   $coreDst = Join-Path $RootDir 'Microsoft.Web.WebView2.Core.dll'
@@ -1881,11 +1900,11 @@ if (-not (Test-BackendReady)) {
 }
 
 $nativeReady = Ensure-AshokaNativeHostExe $InstallDir
-$hostExe = Join-Path $InstallDir 'Ashoka_MSO_Playlist.exe'
+$hostExe = Join-Path $InstallDir 'AshokaPlayout.exe'
 $forwardArgs = if ($args -and $args.Count -gt 0) { ($args -join ' ') } else { '' }
 $launchedNative = $false
 
-# Launch native Ashoka_MSO_Playlist.exe IMMEDIATELY in parallel while backend finishes binding
+# Launch native AshokaPlayout.exe IMMEDIATELY in parallel while backend finishes binding
 if ($nativeReady -and (Test-Path $hostExe)) {
   try {
     $hPsi = New-Object System.Diagnostics.ProcessStartInfo
@@ -1966,7 +1985,7 @@ if (-not $PrecompileOnly) {
   if (-not $createdMutex) { exit 0 }
 }
 
-$InstallDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
+$InstallDir = Join-Path $env:LOCALAPPDATA 'AshokaPlayout'
 if ($PSScriptRoot) {
   $parentDir = Split-Path $PSScriptRoot -Parent
   if ($parentDir -and (Test-Path (Join-Path $parentDir 'app\\index.html'))) {
@@ -1979,6 +1998,30 @@ $DataDir = Join-Path $InstallDir 'data'
 
 if (!(Test-Path $UploadsDir)) { New-Item -ItemType Directory -Force -Path $UploadsDir | Out-Null }
 if (!(Test-Path $DataDir)) { New-Item -ItemType Directory -Force -Path $DataDir | Out-Null }
+
+# One-time seamless migration from legacy Ashoka_MSO_Playlist install if upgrading
+$LegacyDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
+if ((Test-Path $LegacyDir) -and ($LegacyDir -ne $InstallDir)) {
+  try {
+    $legData = Join-Path $LegacyDir 'data'
+    if (Test-Path $legData) {
+      Get-ChildItem -Path $legData -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'AshokaBackendServer*' } | ForEach-Object {
+        $dst = Join-Path $DataDir $_.Name
+        if (!(Test-Path $dst)) { Copy-Item $_.FullName $dst -Force -ErrorAction SilentlyContinue }
+      }
+    }
+    $legUploads = Join-Path $LegacyDir 'uploads'
+    if (Test-Path $legUploads) {
+      Get-ChildItem -Path $legUploads -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+        $rel = $_.FullName.Substring($legUploads.Length).TrimStart('\\','/')
+        $dst = Join-Path $UploadsDir $rel
+        $dstDir = Split-Path $dst -Parent
+        if (!(Test-Path $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
+        if (!(Test-Path $dst)) { Copy-Item $_.FullName $dst -Force -ErrorAction SilentlyContinue }
+      }
+    }
+  } catch {}
+}
 
 $serverSource = @'
 using System;
@@ -2010,6 +2053,7 @@ namespace AshokaBackend
         private static string _dataDir;
         private static string _stateFile;
         private static string _cgStateFile;
+        private static string _cgTemplatesFile;
         private static string _licenseFile;
         private static string _mediaRegistryFile;
 
@@ -2021,12 +2065,19 @@ namespace AshokaBackend
         private static bool _displayOutputOpen = false;
         private static long _displayStatusUpdatedMs = 0;
 
+        private static readonly object _cameraFrameLock = new object();
+        private static string _cameraFrameDataUrl = "";
+        private static string _cameraFrameSourceType = "camera";
+        private static long _cameraFrameSeq = 0;
+        private static long _cameraFrameUpdatedMs = 0;
+
         private static readonly object _rtcSignalLock = new object();
         private static readonly List<Dictionary<string, object>> _rtcSignals = new List<Dictionary<string, object>>();
         private static long _rtcNextSignalId = 1;
 
         private static readonly object _cgLock = new object();
         private static string _cgStateJson = "";
+        private static readonly object _cgTemplatesLock = new object();
 
         private static readonly object _stateLock = new object();
         private static readonly object _mediaRegistryLock = new object();
@@ -2222,6 +2273,7 @@ namespace AshokaBackend
             _dataDir = dataDir;
             _stateFile = Path.Combine(dataDir, "ashoka_playout_state.json");
             _cgStateFile = Path.Combine(dataDir, "ashoka_cg_state.json");
+            _cgTemplatesFile = Path.Combine(dataDir, "news_card_cg_templates.json");
             _licenseFile = Path.Combine(dataDir, "license.json");
             _mediaRegistryFile = Path.Combine(dataDir, "media_registry.json");
             LoadMediaRegistry();
@@ -2265,7 +2317,7 @@ namespace AshokaBackend
             try
             {
                 res.Headers.Add("Access-Control-Allow-Origin", "*");
-                res.Headers.Add("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
+                res.Headers.Add("Access-Control-Allow-Methods", "GET, HEAD, POST, DELETE, OPTIONS");
                 res.Headers.Add("Access-Control-Allow-Headers", "Content-Type, X-File-Name, Range");
 
                 string urlPath = req.Url != null ? req.Url.AbsolutePath : "/";
@@ -2286,7 +2338,7 @@ namespace AshokaBackend
 
                 if (urlPath == "/api/system/stats")
                 {
-                    SendJson(res, "{\\"cpuPercent\\":12,\\"ramPercent\\":38,\\"version\\":\\"v5.0 MSO PRO\\"}", 200);
+                    SendJson(res, "{\\"cpuPercent\\":12,\\"ramPercent\\":38,\\"version\\":\\"Ashoka Playout\\"}", 200);
                     return;
                 }
 
@@ -2372,9 +2424,21 @@ namespace AshokaBackend
                     return;
                 }
 
+                if (urlPath == "/api/display/camera-frame")
+                {
+                    HandleCameraFrame(req, res, method);
+                    return;
+                }
+
                 if (urlPath == "/api/rtc/signal")
                 {
                     HandleRtcSignal(req, res, method);
+                    return;
+                }
+
+                if (urlPath == "/api/news-card-cg/templates" || urlPath.StartsWith("/api/news-card-cg/templates/", StringComparison.OrdinalIgnoreCase))
+                {
+                    HandleNewsCardCgTemplates(req, res, urlPath, method);
                     return;
                 }
 
@@ -2836,7 +2900,7 @@ namespace AshokaBackend
 
             KillTrackedOutputChildren(false);
 
-            string hostExe = Path.Combine(_installDir, "Ashoka_MSO_Playlist.exe");
+            string hostExe = Path.Combine(_installDir, "AshokaPlayout.exe");
             bool safeGpu = false;
             try { safeGpu = File.Exists(Path.Combine(_dataDir, "gpu_safe_mode.flag")); } catch { }
             string outArgs = (safeGpu ? "--safe-gpu " : "") +
@@ -2899,7 +2963,7 @@ namespace AshokaBackend
             }
             try
             {
-                Process[] peers = Process.GetProcessesByName("Ashoka_MSO_Playlist");
+                Process[] peers = Process.GetProcessesByName("AshokaPlayout");
                 for (int i = 0; i < peers.Length; i++)
                 {
                     string title = "";
@@ -2907,6 +2971,16 @@ namespace AshokaBackend
                     if (title.IndexOf("DISPLAY", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         try { peers[i].Kill(); killed = true; } catch { }
+                    }
+                }
+                Process[] legacyPeers = Process.GetProcessesByName("Ashoka_MSO_Playlist");
+                for (int i = 0; i < legacyPeers.Length; i++)
+                {
+                    string title = "";
+                    try { title = legacyPeers[i].MainWindowTitle ?? ""; } catch { }
+                    if (title.IndexOf("DISPLAY", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        try { legacyPeers[i].Kill(); killed = true; } catch { }
                     }
                 }
             }
@@ -3028,6 +3102,233 @@ namespace AshokaBackend
                 curMs = _displayStatusUpdatedMs;
             }
             SendJson(res, "{\\"open\\":" + (curOpen ? "true" : "false") + ",\\"updatedAtMs\\":" + curMs + "}", 200);
+        }
+
+        private static void HandleCameraFrame(HttpListenerRequest req, HttpListenerResponse res, string method)
+        {
+            long nowMs = ToUnixMs(DateTime.UtcNow);
+            if (method == "POST")
+            {
+                try
+                {
+                    string body = ReadBodyText(req);
+                    if (!string.IsNullOrEmpty(body))
+                    {
+                        Dictionary<string, object> obj = CreateSerializer().Deserialize<Dictionary<string, object>>(body);
+                        if (obj != null && obj.ContainsKey("active") && obj["active"] != null && !Convert.ToBoolean(obj["active"]))
+                        {
+                            lock (_cameraFrameLock)
+                            {
+                                _cameraFrameDataUrl = "";
+                                _cameraFrameUpdatedMs = 0;
+                            }
+                            SendJson(res, "{\\"ok\\":true,\\"active\\":false}", 200);
+                            return;
+                        }
+                        string raw = (obj != null && obj.ContainsKey("dataUrl") && obj["dataUrl"] != null) ? Convert.ToString(obj["dataUrl"]) : "";
+                        bool isAllowedImg = raw.StartsWith("data:image/jpeg;base64,") || raw.StartsWith("data:image/webp;base64,");
+                        if (!isAllowedImg || raw.Length > 1500000)
+                        {
+                            SendJson(res, "{\\"ok\\":false}", 200);
+                            return;
+                        }
+                        string srcType = (obj.ContainsKey("sourceType") && Convert.ToString(obj["sourceType"]) == "scene") ? "scene" : "camera";
+                        long nextSeq;
+                        lock (_cameraFrameLock)
+                        {
+                            nextSeq = ++_cameraFrameSeq;
+                            _cameraFrameDataUrl = raw;
+                            _cameraFrameSourceType = srcType;
+                            _cameraFrameUpdatedMs = nowMs;
+                        }
+                        SendJson(res, "{\\"ok\\":true,\\"seq\\":" + nextSeq + "}", 200);
+                        return;
+                    }
+                }
+                catch { }
+                SendJson(res, "{\\"ok\\":false}", 200);
+                return;
+            }
+
+            string curData;
+            string curSrc;
+            long curSeq;
+            long curUpdated;
+            lock (_cameraFrameLock)
+            {
+                if (string.IsNullOrEmpty(_cameraFrameDataUrl) || (nowMs - _cameraFrameUpdatedMs > 4000))
+                {
+                    _cameraFrameDataUrl = "";
+                    curData = "";
+                    curSrc = _cameraFrameSourceType;
+                    curSeq = 0;
+                    curUpdated = 0;
+                }
+                else
+                {
+                    curData = _cameraFrameDataUrl;
+                    curSrc = _cameraFrameSourceType;
+                    curSeq = _cameraFrameSeq;
+                    curUpdated = _cameraFrameUpdatedMs;
+                }
+            }
+
+            if (string.IsNullOrEmpty(curData))
+            {
+                SendJson(res, "{\\"active\\":false,\\"seq\\":0}", 200);
+                return;
+            }
+
+            long sinceSeq = 0;
+            long.TryParse(req.QueryString["sinceSeq"] ?? "0", out sinceSeq);
+            if (sinceSeq > 0 && sinceSeq == curSeq)
+            {
+                Dictionary<string, object> unch = new Dictionary<string, object>();
+                unch["active"] = true;
+                unch["unchanged"] = true;
+                unch["seq"] = curSeq;
+                unch["sourceType"] = curSrc;
+                SendJson(res, CreateSerializer().Serialize(unch), 200);
+                return;
+            }
+
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["active"] = true;
+            payload["seq"] = curSeq;
+            payload["updatedAtMs"] = curUpdated;
+            payload["sourceType"] = curSrc;
+            payload["dataUrl"] = curData;
+            SendJson(res, CreateSerializer().Serialize(payload), 200);
+        }
+
+        private static ArrayList LoadCgTemplatesLocked()
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(_cgTemplatesFile) && File.Exists(_cgTemplatesFile))
+                {
+                    string raw = File.ReadAllText(_cgTemplatesFile, Encoding.UTF8);
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        ArrayList list = CreateSerializer().Deserialize<ArrayList>(raw);
+                        if (list != null) return list;
+                    }
+                }
+            }
+            catch { }
+            return new ArrayList();
+        }
+
+        private static void SaveCgTemplatesLocked(ArrayList list)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(_cgTemplatesFile)) return;
+                string tmp = _cgTemplatesFile + ".tmp";
+                File.WriteAllText(tmp, CreateSerializer().Serialize(list ?? new ArrayList()), Encoding.UTF8);
+                File.Copy(tmp, _cgTemplatesFile, true);
+                try { File.Delete(tmp); } catch { }
+            }
+            catch { }
+        }
+
+        private static void HandleNewsCardCgTemplates(HttpListenerRequest req, HttpListenerResponse res, string urlPath, string method)
+        {
+            try
+            {
+                if (method == "GET")
+                {
+                    ArrayList list;
+                    lock (_cgTemplatesLock)
+                    {
+                        list = LoadCgTemplatesLocked();
+                    }
+                    Dictionary<string, object> resp = new Dictionary<string, object>();
+                    resp["success"] = true;
+                    resp["templates"] = list;
+                    SendJson(res, CreateSerializer().Serialize(resp), 200);
+                    return;
+                }
+
+                if (method == "POST")
+                {
+                    string body = ReadBodyText(req);
+                    Dictionary<string, object> parsed = CreateSerializer().Deserialize<Dictionary<string, object>>(body);
+                    Dictionary<string, object> tpl = (parsed != null && parsed.ContainsKey("template"))
+                        ? parsed["template"] as Dictionary<string, object>
+                        : null;
+                    string tName = (tpl != null && tpl.ContainsKey("name")) ? Convert.ToString(tpl["name"] ?? "").Trim() : "";
+                    if (tpl == null || string.IsNullOrEmpty(tName))
+                    {
+                        SendJson(res, "{\\"success\\":false,\\"error\\":\\"CG Template name is required\\"}", 400);
+                        return;
+                    }
+                    string tid = (tpl.ContainsKey("id") && !string.IsNullOrEmpty(Convert.ToString(tpl["id"])))
+                        ? Convert.ToString(tpl["id"]).Trim()
+                        : ("cg_tpl_" + ToUnixMs(DateTime.UtcNow));
+                    tpl["id"] = tid;
+                    tpl["name"] = tName;
+                    tpl["updatedAt"] = DateTime.UtcNow.ToString("o");
+                    if (!tpl.ContainsKey("createdAt") || string.IsNullOrEmpty(Convert.ToString(tpl["createdAt"])))
+                        tpl["createdAt"] = tpl["updatedAt"];
+
+                    ArrayList updated = new ArrayList();
+                    lock (_cgTemplatesLock)
+                    {
+                        ArrayList existing = LoadCgTemplatesLocked();
+                        bool replaced = false;
+                        for (int i = 0; i < existing.Count; i++)
+                        {
+                            Dictionary<string, object> item = existing[i] as Dictionary<string, object>;
+                            if (item != null && Convert.ToString(item.ContainsKey("id") ? item["id"] : "") == tid)
+                            {
+                                updated.Add(tpl);
+                                replaced = true;
+                            }
+                            else
+                            {
+                                updated.Add(existing[i]);
+                            }
+                        }
+                        if (!replaced) updated.Insert(0, tpl);
+                        while (updated.Count > 80) updated.RemoveAt(updated.Count - 1);
+                        SaveCgTemplatesLocked(updated);
+                    }
+                    Dictionary<string, object> resp = new Dictionary<string, object>();
+                    resp["success"] = true;
+                    resp["template"] = tpl;
+                    resp["templates"] = updated;
+                    SendJson(res, CreateSerializer().Serialize(resp), 200);
+                    return;
+                }
+
+                if (method == "DELETE")
+                {
+                    string prefix = "/api/news-card-cg/templates/";
+                    string targetId = urlPath.Length > prefix.Length ? urlPath.Substring(prefix.Length) : "";
+                    try { targetId = Uri.UnescapeDataString(targetId).Trim(); } catch { }
+                    ArrayList updated = new ArrayList();
+                    lock (_cgTemplatesLock)
+                    {
+                        ArrayList existing = LoadCgTemplatesLocked();
+                        for (int i = 0; i < existing.Count; i++)
+                        {
+                            Dictionary<string, object> item = existing[i] as Dictionary<string, object>;
+                            if (item != null && Convert.ToString(item.ContainsKey("id") ? item["id"] : "") == targetId)
+                                continue;
+                            updated.Add(existing[i]);
+                        }
+                        SaveCgTemplatesLocked(updated);
+                    }
+                    Dictionary<string, object> resp = new Dictionary<string, object>();
+                    resp["success"] = true;
+                    resp["templates"] = updated;
+                    SendJson(res, CreateSerializer().Serialize(resp), 200);
+                    return;
+                }
+            }
+            catch { }
+            SendJson(res, "{\\"success\\":false}", 500);
         }
 
         private static void HandleRtcSignal(HttpListenerRequest req, HttpListenerResponse res, string method)
@@ -3178,7 +3479,7 @@ namespace AshokaBackend
             catch { }
 
             Dictionary<string, object> rstObj = new Dictionary<string, object>();
-            rstObj["appName"] = "ASHOKA MSO PLAYLIST";
+            rstObj["appName"] = "ASHOKA PLAYOUT";
             rstObj["updatedAt"] = DateTime.UtcNow.ToString("o");
             rstObj["everyNMinAds"] = new object[0];
             rstObj["everyNMinEnabled"] = false;
@@ -4692,9 +4993,16 @@ namespace AshokaBackend
                     {
                         string nl = Path.GetFileName(files[i]).ToLowerInvariant();
                         if (nl.StartsWith(".part_")) continue;
+                        string normNl = Regex.Replace(nl, "[^a-z0-9._-]", "_");
                         if (nl == safeQ ||
+                            normNl == safeQ ||
                             nl.EndsWith("_" + safeQ) ||
-                            (!string.IsNullOrEmpty(safeBase) && (nl.EndsWith("_" + safeBase + "_vlc.mp4") || nl.IndexOf("_" + safeBase + ".") >= 0)))
+                            normNl.EndsWith("_" + safeQ) ||
+                            (!string.IsNullOrEmpty(safeBase) &&
+                              (nl.EndsWith("_" + safeBase + "_vlc.mp4") ||
+                               normNl.EndsWith("_" + safeBase + "_vlc.mp4") ||
+                               nl.IndexOf("_" + safeBase + ".") >= 0 ||
+                               normNl.IndexOf("_" + safeBase + ".") >= 0)))
                         {
                             found = files[i];
                             break;
@@ -4713,7 +5021,8 @@ namespace AshokaBackend
                     for (int i = vFiles.Length - 1; i >= 0; i--)
                     {
                         string nl = Path.GetFileName(vFiles[i]).ToLowerInvariant();
-                        if (nl == safeQ || (!string.IsNullOrEmpty(safeBase) && nl.StartsWith(safeBase + ".")))
+                        string normNl = Regex.Replace(nl, "[^a-z0-9._-]", "_");
+                        if (nl == safeQ || normNl == safeQ || (!string.IsNullOrEmpty(safeBase) && (nl.StartsWith(safeBase + ".") || normNl.StartsWith(safeBase + "."))))
                         {
                             found = vFiles[i];
                             break;
@@ -4740,13 +5049,15 @@ namespace AshokaBackend
             if (fPath == null || !File.Exists(fPath))
             {
                 string tail = Regex.Replace(Path.GetFileName(fName), "^[0-9]+_([0-9]{4}_)?", "").ToLowerInvariant();
+                string safeTail = Regex.Replace(tail, "[^a-z0-9._-]", "_");
                 if (!string.IsNullOrEmpty(tail))
                 {
                     string[] all = Directory.GetFiles(_uploadsDir);
                     for (int i = all.Length - 1; i >= 0; i--)
                     {
                         string fn = Path.GetFileName(all[i]).ToLowerInvariant();
-                        if (!fn.StartsWith(".part_") && fn.EndsWith(tail))
+                        string normFn = Regex.Replace(fn, "[^a-z0-9._-]", "_");
+                        if (!fn.StartsWith(".part_") && (fn.EndsWith(tail) || normFn.EndsWith(safeTail)))
                         {
                             fPath = all[i];
                             break;
@@ -4754,8 +5065,8 @@ namespace AshokaBackend
                     }
                     if (fPath == null || !File.Exists(fPath))
                     {
-                        string tailBase = Regex.Replace(tail, "\\\\.[^.]+$", "");
-                        fPath = ResolveMediaPathByName(tail, tailBase);
+                        string tailBase = Regex.Replace(safeTail, "\\\\.[^.]+$", "");
+                        fPath = ResolveMediaPathByName(safeTail, tailBase);
                     }
                 }
             }
@@ -6068,7 +6379,7 @@ namespace AshokaBackend
 }
 '@
 
-$backendDll = Join-Path $DataDir 'AshokaBackendServer_v14.dll'
+$backendDll = Join-Path $DataDir 'AshokaBackendServer_v16.dll'
 try {
   Get-ChildItem -Path $DataDir -Filter 'AshokaBackendServer_v*.dll' -ErrorAction SilentlyContinue | Where-Object {
     $_.FullName -ne $backendDll
@@ -6076,7 +6387,16 @@ try {
     Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue
   }
 } catch {}
-if (!(Test-Path $backendDll)) {
+$needsBackendCompile = !(Test-Path $backendDll)
+if (-not $needsBackendCompile) {
+  try {
+    $selfPs1 = Join-Path $AppDir 'offline_backend.ps1'
+    if ((Test-Path $selfPs1) -and ((Get-Item $selfPs1).LastWriteTimeUtc -gt (Get-Item $backendDll).LastWriteTimeUtc)) {
+      $needsBackendCompile = $true
+    }
+  } catch {}
+}
+if ($needsBackendCompile) {
   try {
     Add-Type -TypeDefinition $serverSource -OutputAssembly $backendDll -ReferencedAssemblies @('System.Web.Extensions.dll','System.Windows.Forms.dll','System.Drawing.dll') -ErrorAction Stop
   } catch {
@@ -6109,22 +6429,25 @@ try { if ($backendMutex) { $backendMutex.ReleaseMutex(); $backendMutex.Dispose()
  * Native Windows Forms Uninstaller script (`app/uninstall_gui.ps1`):
  * Cleanly stops running instances, removes Desktop & Start Menu shortcuts,
  * removes Control Panel / Registry uninstall entry, and deletes all installed files
- * even when triggered from inside `%LOCALAPPDATA%\Ashoka_MSO_Playlist`.
+ * even when triggered from inside `%LOCALAPPDATA%\AshokaPlayout`.
  */
 function generateUninstallGuiPs1(): string {
   return `
 param([switch]$Silent)
 $ErrorActionPreference = 'SilentlyContinue'
-$InstallDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
+$InstallDir = Join-Path $env:LOCALAPPDATA 'AshokaPlayout'
+$LegacyInstallDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
 
 function Stop-AshokaProcesses {
   try {
+    Get-Process -Name 'AshokaPlayout' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-Process -Name 'Ashoka_MSO_Playlist' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   } catch {}
   try {
     Get-CimInstance Win32_Process | Where-Object {
       $_.CommandLine -and (
         $_.CommandLine -like '*offline_backend.ps1*' -or
+        $_.CommandLine -like '*AshokaPlayout\\profile*' -or
         $_.CommandLine -like '*Ashoka_MSO_Playlist\\profile*' -or
         $_.CommandLine -like '*profile_out2*' -or
         $_.CommandLine -like '*127.0.0.1:38550*'
@@ -6138,40 +6461,44 @@ function Stop-AshokaProcesses {
 function Invoke-CleanUninstall([bool]$removeData) {
   Stop-AshokaProcesses
 
-  foreach ($lnkName in @('Ashoka Cable TV Playout.lnk', 'Ashoka MSO Playlist.lnk')) {
+  foreach ($lnkName in @('Ashoka Playout.lnk', 'Ashoka Cable TV Playout.lnk', 'Ashoka MSO Playlist.lnk')) {
     $deskLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) $lnkName
     if (Test-Path $deskLnk) { Remove-Item $deskLnk -Force }
   }
 
-  foreach ($smFolderName in @('Ashoka Cable TV Playout', 'Ashoka MSO Playlist')) {
+  foreach ($smFolderName in @('Ashoka Playout', 'Ashoka Cable TV Playout', 'Ashoka MSO Playlist')) {
     $smDir = Join-Path ([Environment]::GetFolderPath('Programs')) $smFolderName
     if (Test-Path $smDir) { Remove-Item $smDir -Recurse -Force }
   }
 
+  Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AshokaPlayout' -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item 'HKCU:\\Software\\AshokaPlayout' -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ashoka_MSO_Playlist' -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ashoka_Cable_TV_Playout' -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item 'HKCU:\\Software\\Ashoka_MSO_Playlist' -Recurse -Force -ErrorAction SilentlyContinue
 
-  if (Test-Path $InstallDir) {
-    Remove-Item (Join-Path $InstallDir 'app') -Recurse -Force
-    Remove-Item (Join-Path $InstallDir 'webview_data') -Recurse -Force
-    Get-ChildItem -Path $InstallDir -Directory -Filter 'webview_data_display_*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $InstallDir 'profile') -Recurse -Force
-    Remove-Item (Join-Path $InstallDir 'profile_out2') -Recurse -Force
-    if ($removeData) {
-      Remove-Item (Join-Path $InstallDir 'data') -Recurse -Force
-      Remove-Item (Join-Path $InstallDir 'uploads') -Recurse -Force
-    }
-    Get-ChildItem -Path $InstallDir -File | Remove-Item -Force -ErrorAction SilentlyContinue
-    if ($removeData) {
-      try {
-        $cmdPsi = New-Object System.Diagnostics.ProcessStartInfo
-        $cmdPsi.FileName = 'cmd.exe'
-        $cmdPsi.Arguments = '/c ping 127.0.0.1 -n 2 >nul & rd /s /q "' + $InstallDir + '"'
-        $cmdPsi.UseShellExecute = $false
-        $cmdPsi.CreateNoWindow = $true
-        [System.Diagnostics.Process]::Start($cmdPsi) | Out-Null
-      } catch {}
+  foreach ($targetDir in @($InstallDir, $LegacyInstallDir)) {
+    if (Test-Path $targetDir) {
+      Remove-Item (Join-Path $targetDir 'app') -Recurse -Force
+      Remove-Item (Join-Path $targetDir 'webview_data') -Recurse -Force
+      Get-ChildItem -Path $targetDir -Directory -Filter 'webview_data_display_*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+      Remove-Item (Join-Path $targetDir 'profile') -Recurse -Force
+      Remove-Item (Join-Path $targetDir 'profile_out2') -Recurse -Force
+      if ($removeData) {
+        Remove-Item (Join-Path $targetDir 'data') -Recurse -Force
+        Remove-Item (Join-Path $targetDir 'uploads') -Recurse -Force
+      }
+      Get-ChildItem -Path $targetDir -File | Remove-Item -Force -ErrorAction SilentlyContinue
+      if ($removeData) {
+        try {
+          $cmdPsi = New-Object System.Diagnostics.ProcessStartInfo
+          $cmdPsi.FileName = 'cmd.exe'
+          $cmdPsi.Arguments = '/c ping 127.0.0.1 -n 2 >nul & rd /s /q "' + $targetDir + '"'
+          $cmdPsi.UseShellExecute = $false
+          $cmdPsi.CreateNoWindow = $true
+          [System.Diagnostics.Process]::Start($cmdPsi) | Out-Null
+        } catch {}
+      }
     }
   }
 
@@ -6196,7 +6523,7 @@ try {
   [System.Windows.Forms.Application]::EnableVisualStyles()
 
   $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'Uninstall Ashoka Cable TV Playout'
+  $form.Text = 'Uninstall Ashoka Playout'
   $form.Size = New-Object System.Drawing.Size(480, 260)
   $form.StartPosition = 'CenterScreen'
   $form.FormBorderStyle = 'FixedDialog'
@@ -6213,7 +6540,7 @@ try {
   }
 
   $lblTitle = New-Object System.Windows.Forms.Label
-  $lblTitle.Text = 'Uninstall Ashoka Cable TV Playout'
+  $lblTitle.Text = 'Uninstall Ashoka Playout'
   $lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
   $lblTitle.ForeColor = [System.Drawing.Color]::FromArgb(248, 113, 113)
   $lblTitle.Location = New-Object System.Drawing.Point(20, 18)
@@ -6221,7 +6548,7 @@ try {
   $form.Controls.Add($lblTitle)
 
   $lblSub = New-Object System.Windows.Forms.Label
-  $lblSub.Text = 'Remove Ashoka Cable TV Playout software, shortcuts, background service, and Windows registry entry.'
+  $lblSub.Text = 'Remove Ashoka Playout software, shortcuts, background service, and Windows registry entry.'
   $lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
   $lblSub.ForeColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
   $lblSub.Location = New-Object System.Drawing.Point(20, 52)
@@ -6272,7 +6599,7 @@ try {
     $form.Refresh()
     Invoke-CleanUninstall ([bool]$chkData.Checked)
     [System.Windows.Forms.MessageBox]::Show(
-      'Ashoka MSO Playlist has been completely uninstalled.',
+      'Ashoka Playout has been completely uninstalled.',
       'Uninstall Complete',
       [System.Windows.Forms.MessageBoxButtons]::OK,
       [System.Windows.Forms.MessageBoxIcon]::Information
@@ -6293,9 +6620,9 @@ try {
  */
 export function buildStandaloneUninstallerExe(): Buffer {
   const uninstallerCmd =
-    'powershell.exe -STA -NoP -EP Bypass -W Hidden -C "$ErrorActionPreference=\'SilentlyContinue\';$e=$env:ASHOKA_EXE;$p=if($e){Join-Path (Split-Path -LiteralPath $e) \'app\\uninstall_gui.ps1\'}else{\'\'};if(!$p -or !(Test-Path -LiteralPath $p)){$p=Join-Path $env:LOCALAPPDATA \'Ashoka_MSO_Playlist\\app\\uninstall_gui.ps1\'};if(Test-Path -LiteralPath $p){$u=Join-Path $env:TEMP \'ashoka_uninst.ps1\';Copy-Item -LiteralPath $p -Destination $u -Force;try{Unblock-File -LiteralPath $u -EA 0}catch{};try{& $u}catch{& ([ScriptBlock]::Create([IO.File]::ReadAllText($u)))}}else{$r=Join-Path $env:LOCALAPPDATA \'Ashoka_MSO_Playlist\';if(Test-Path -LiteralPath $r){Remove-Item -LiteralPath $r -Recurse -Force}}"';
+    'powershell.exe -STA -NoP -EP Bypass -W Hidden -C "$ErrorActionPreference=\'SilentlyContinue\';$e=$env:ASHOKA_EXE;$p=if($e){Join-Path (Split-Path -LiteralPath $e) \'app\\uninstall_gui.ps1\'}else{\'\'};if(!$p -or !(Test-Path -LiteralPath $p)){$p=Join-Path $env:LOCALAPPDATA \'AshokaPlayout\\app\\uninstall_gui.ps1\'};if(Test-Path -LiteralPath $p){$u=Join-Path $env:TEMP \'ashoka_uninst.ps1\';Copy-Item -LiteralPath $p -Destination $u -Force;try{Unblock-File -LiteralPath $u -EA 0}catch{};try{& $u}catch{& ([ScriptBlock]::Create([IO.File]::ReadAllText($u)))}}else{foreach($d in @(\'AshokaPlayout\',\'Ashoka_MSO_Playlist\')){$r=Join-Path $env:LOCALAPPDATA $d;if(Test-Path -LiteralPath $r){Remove-Item -LiteralPath $r -Recurse -Force}}}"';
   return buildWindowsGuiExeWithIcon(uninstallerCmd, 0, undefined, {
-    fileDescription: 'Uninstall Ashoka Cable TV Playout',
+    fileDescription: 'Uninstall Ashoka Playout',
     originalFilename: 'Uninstall.exe',
   });
 }
@@ -6313,7 +6640,7 @@ export function buildStandaloneUninstallerExe(): Buffer {
  *    - `app/ruffle/*` (Local Ruffle SWF WebAssembly engine)
  *    - `app/assets/ashoka-icon.ico` & `app/assets/ashoka-icon.svg`
  *    - `app/videos/ch1.mp4 .. ch6.mp4`
- *    - `Ashoka_MSO_Playlist.exe` & `Uninstall.exe` & `uninstall.bat`
+ *    - `AshokaPlayout.exe` & `Uninstall.exe` & `uninstall.bat`
  */
 export function buildSelfExtractingOfflineOnlineSetupExe(rootDir = process.cwd()): Buffer {
   const currentDistMtimeMs = getDistMaxMtimeMs(rootDir);
@@ -6336,16 +6663,16 @@ export function buildSelfExtractingOfflineOnlineSetupExe(rootDir = process.cwd()
 
   // WinExec does NOT expand %LOCALAPPDATA%. Resolve Unicode installation directory via $env:ASHOKA_EXE!
   const directLauncherCmd =
-    'powershell.exe -STA -NoP -EP Bypass -W Hidden -C "$ErrorActionPreference=\'SilentlyContinue\';$e=$env:ASHOKA_EXE;$p=if($e){Join-Path (Split-Path -LiteralPath $e) \'app\\launch.ps1\'}else{\'\'};if(!$p -or !(Test-Path -LiteralPath $p)){$p=Join-Path $env:LOCALAPPDATA \'Ashoka_MSO_Playlist\\app\\launch.ps1\'};try{& $p}catch{& ([ScriptBlock]::Create([IO.File]::ReadAllText($p)))}"';
+    'powershell.exe -STA -NoP -EP Bypass -W Hidden -C "$ErrorActionPreference=\'SilentlyContinue\';$e=$env:ASHOKA_EXE;$p=if($e){Join-Path (Split-Path -LiteralPath $e) \'app\\launch.ps1\'}else{\'\'};if(!$p -or !(Test-Path -LiteralPath $p)){$p=Join-Path $env:LOCALAPPDATA \'AshokaPlayout\\app\\launch.ps1\'};try{& $p}catch{& ([ScriptBlock]::Create([IO.File]::ReadAllText($p)))}"';
   const directExeBuffer = buildWindowsGuiExeWithIcon(directLauncherCmd, 0, undefined, {
-    fileDescription: 'Ashoka Cable TV Playout Studio',
-    originalFilename: 'Ashoka_MSO_Playlist.exe',
+    fileDescription: 'Ashoka Playout',
+    originalFilename: 'AshokaPlayout.exe',
   });
   const uninstallExeBuffer = buildStandaloneUninstallerExe();
 
   const manifestBuf = fs.existsSync(path.join(rootDir, 'public', 'manifest.json'))
     ? fs.readFileSync(path.join(rootDir, 'public', 'manifest.json'))
-    : Buffer.from('{"name":"Ashoka Cable TV Playout","short_name":"Ashoka Playout"}', 'utf8');
+    : Buffer.from('{"name":"Ashoka Playout","short_name":"Ashoka Playout"}', 'utf8');
 
   const wv2Dir = path.join(rootDir, 'src', 'server', 'webview2');
   const ashokaHostCsBuf = fs.readFileSync(path.join(wv2Dir, 'AshokaHost.cs'));
@@ -6408,7 +6735,7 @@ export function buildSelfExtractingOfflineOnlineSetupExe(rootDir = process.cwd()
   // Native WinForms Setup Wizard + Streaming Extractor + Zero UAC System Permission Installer
   const ps1Script = `
 $ErrorActionPreference = 'SilentlyContinue'
-$DefaultInstallDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
+$DefaultInstallDir = Join-Path $env:LOCALAPPDATA 'AshokaPlayout'
 $PsExe = Join-Path $PSHOME 'powershell.exe'
 if (!(Test-Path $PsExe)) { $PsExe = "$env:WINDIR\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" }
 
@@ -6438,7 +6765,7 @@ function Test-AshokaPortFast {
 function Build-AshokaNativeExe([string]$InstallDir) {
   $appDir = Join-Path $InstallDir 'app'
   $csFile = Join-Path $appDir 'AshokaHost.cs'
-  $outExe = Join-Path $InstallDir 'Ashoka_MSO_Playlist.exe'
+  $outExe = Join-Path $InstallDir 'AshokaPlayout.exe'
   $coreSrc = Join-Path $appDir 'Microsoft.Web.WebView2.Core.dll'
   $wfSrc = Join-Path $appDir 'Microsoft.Web.WebView2.WinForms.dll'
   $coreDst = Join-Path $InstallDir 'Microsoft.Web.WebView2.Core.dll'
@@ -6461,7 +6788,7 @@ function Build-AshokaNativeExe([string]$InstallDir) {
   if ($cscExe -and (Test-Path -LiteralPath $csFile) -and (Test-Path -LiteralPath $coreDst) -and (Test-Path -LiteralPath $wfDst)) {
     $icoPath = Join-Path $appDir 'assets\\ashoka-icon.ico'
     $manifestPath = Join-Path $appDir 'AshokaHost.exe.manifest'
-    $tmpExe = Join-Path $InstallDir 'Ashoka_MSO_Playlist.tmp.exe'
+    $tmpExe = Join-Path $InstallDir 'AshokaPlayout.tmp.exe'
     if (Test-Path -LiteralPath $tmpExe) { Remove-Item -LiteralPath $tmpExe -Force -ErrorAction SilentlyContinue }
     $cArgs = @('/nologo', '/optimize+', '/target:winexe', "/platform:$plat", ('/out:"' + $tmpExe + '"'))
     if (Test-Path -LiteralPath $icoPath) { $cArgs += ('/win32icon:"' + $icoPath + '"') }
@@ -6510,7 +6837,7 @@ function Launch-AshokaDirect([string]$InstallDir) {
     $AppDir = Join-Path $InstallDir 'app'
     $LaunchScript = Join-Path $AppDir 'launch.ps1'
     $BackendScript = Join-Path $AppDir 'offline_backend.ps1'
-    $HostExe = Join-Path $InstallDir 'Ashoka_MSO_Playlist.exe'
+    $HostExe = Join-Path $InstallDir 'AshokaPlayout.exe'
 
     if (-not (Test-AshokaPortFast) -and (Test-Path -LiteralPath $BackendScript) -and (Test-Path -LiteralPath $PsExe)) {
       try {
@@ -6634,16 +6961,19 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
   if ($OnProgress) { & $OnProgress 12 'Stopping any previous Ashoka background processes...' }
   try {
     $stoppedOld = $false
-    Get-Process -Name 'Ashoka_MSO_Playlist' -ErrorAction SilentlyContinue | ForEach-Object {
-      Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-      $stoppedOld = $true
+    foreach ($pname in @('AshokaPlayout', 'Ashoka_MSO_Playlist')) {
+      Get-Process -Name $pname -ErrorAction SilentlyContinue | ForEach-Object {
+        Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+        $stoppedOld = $true
+      }
     }
     Get-CimInstance Win32_Process | Where-Object {
       ($_.CommandLine -and (
         $_.CommandLine -like '*offline_backend.ps1*' -or
+        $_.CommandLine -like '*AshokaPlayout\\profile*' -or
         $_.CommandLine -like '*Ashoka_MSO_Playlist\\profile*' -or
         $_.CommandLine -like '*profile_out2*'
-      )) -or ($_.ExecutablePath -and $_.ExecutablePath -like '*Ashoka_MSO_Playlist*')
+      )) -or ($_.ExecutablePath -and ($_.ExecutablePath -like '*AshokaPlayout*' -or $_.ExecutablePath -like '*Ashoka_MSO_Playlist*'))
     } | ForEach-Object {
       Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
       $stoppedOld = $true
@@ -6651,7 +6981,35 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
     if ($stoppedOld) { Start-Sleep -Milliseconds 180 }
   } catch {}
 
-  if ($OnProgress) { & $OnProgress 35 'Extracting Ashoka Cable TV Playout & offline engine...' }
+  # Migrate saved playlists, CG templates, licenses, and uploads from legacy Ashoka_MSO_Playlist folder
+  try {
+    $legacyDir = Join-Path $env:LOCALAPPDATA 'Ashoka_MSO_Playlist'
+    if ((Test-Path -LiteralPath $legacyDir) -and ($legacyDir -ne $InstallDir)) {
+      $newData = Join-Path $InstallDir 'data'
+      $newUploads = Join-Path $InstallDir 'uploads'
+      if (!(Test-Path -LiteralPath $newData)) { New-Item -ItemType Directory -Force -Path $newData | Out-Null }
+      if (!(Test-Path -LiteralPath $newUploads)) { New-Item -ItemType Directory -Force -Path $newUploads | Out-Null }
+      $legData = Join-Path $legacyDir 'data'
+      if (Test-Path -LiteralPath $legData) {
+        Get-ChildItem -LiteralPath $legData -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'AshokaBackendServer*' } | ForEach-Object {
+          $dst = Join-Path $newData $_.Name
+          if (!(Test-Path -LiteralPath $dst)) { Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction SilentlyContinue }
+        }
+      }
+      $legUploads = Join-Path $legacyDir 'uploads'
+      if (Test-Path -LiteralPath $legUploads) {
+        Get-ChildItem -LiteralPath $legUploads -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+          $rel = $_.FullName.Substring($legUploads.Length).TrimStart('\\','/')
+          $dst = Join-Path $newUploads $rel
+          $dstDir = Split-Path $dst -Parent
+          if (!(Test-Path -LiteralPath $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
+          if (!(Test-Path -LiteralPath $dst)) { Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction SilentlyContinue }
+        }
+      }
+    }
+  } catch {}
+
+  if ($OnProgress) { & $OnProgress 35 'Extracting Ashoka Playout & offline engine...' }
   $exePath = [Environment]::GetEnvironmentVariable('ASHOKA_EXE')
   if (!$exePath -or !(Test-Path -LiteralPath $exePath)) {
     throw 'Installer executable path could not be resolved.'
@@ -6742,11 +7100,11 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
     }
   } catch {}
 
-  if ($OnProgress) { & $OnProgress 60 'Building native Ashoka_MSO_Playlist.exe desktop executable...' }
+  if ($OnProgress) { & $OnProgress 60 'Building native AshokaPlayout.exe desktop executable...' }
   $nativeCompiled = Build-AshokaNativeExe $InstallDir
   Ensure-WebView2Preinstalled
 
-  # Precompile AshokaBackendServer_v14.dll during install so every launch opens instantaneously on i3-to-i7 PCs
+  # Precompile AshokaBackendServer_v16.dll during install so every launch opens instantaneously on i3-to-i7 PCs
   if ($OnProgress) { & $OnProgress 70 'Precompiling instant-launch broadcast backend engine...' }
   try {
     $safeFlag = Join-Path (Join-Path $InstallDir 'data') 'gpu_safe_mode.flag'
@@ -6758,7 +7116,7 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
       $pcPsi.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $backendPs1 + '" -PrecompileOnly'
       $pcPsi.WorkingDirectory = $InstallDir
       $pcPsi.UseShellExecute = $false
-      $pcPsi.CreateNoWindow = true
+      $pcPsi.CreateNoWindow = $true
       $pcPsi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
       $pcProc = [System.Diagnostics.Process]::Start($pcPsi)
       if ($pcProc) { $pcProc.WaitForExit(35000) | Out-Null }
@@ -6766,7 +7124,7 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
   } catch {}
 
   if ($OnProgress) { & $OnProgress 78 'Creating Desktop, Start Menu shortcuts & Uninstaller...' }
-  $appExe = Join-Path $InstallDir 'Ashoka_MSO_Playlist.exe'
+  $appExe = Join-Path $InstallDir 'AshokaPlayout.exe'
   $uninstExe = Join-Path $InstallDir 'Uninstall.exe'
   $launchPs1 = Join-Path $InstallDir 'app\\launch.ps1'
   $uninstallPs1 = Join-Path $InstallDir 'app\\uninstall_gui.ps1'
@@ -6778,9 +7136,11 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
   if ($MakeDesktop) {
     try {
       $WshShell = New-Object -ComObject WScript.Shell
-      $oldDeskLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Ashoka MSO Playlist.lnk'
-      if (Test-Path -LiteralPath $oldDeskLnk) { Remove-Item -LiteralPath $oldDeskLnk -Force -ErrorAction SilentlyContinue }
-      $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Ashoka Cable TV Playout.lnk'
+      foreach ($oldDeskName in @('Ashoka MSO Playlist.lnk', 'Ashoka Cable TV Playout.lnk')) {
+        $oldDeskLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) $oldDeskName
+        if (Test-Path -LiteralPath $oldDeskLnk) { Remove-Item -LiteralPath $oldDeskLnk -Force -ErrorAction SilentlyContinue }
+      }
+      $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Ashoka Playout.lnk'
       $sc1 = $WshShell.CreateShortcut($desktopLnk)
       if ($nativeCompiled -and (Test-Path -LiteralPath $appExe)) {
         $sc1.TargetPath = $appExe
@@ -6793,7 +7153,7 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
       }
       $sc1.WorkingDirectory = $InstallDir
       $sc1.IconLocation = $shortcutIcon
-      $sc1.Description = 'Ashoka Cable TV Playout - Broadcast Automation Studio'
+      $sc1.Description = 'Ashoka Playout - Broadcast Automation Studio'
       $sc1.Save()
     } catch {}
   }
@@ -6801,9 +7161,9 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
   if ($MakeStartMenu) {
     try {
       $WshShell = New-Object -ComObject WScript.Shell
-      $startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Ashoka Cable TV Playout'
+      $startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Ashoka Playout'
       if (!(Test-Path -LiteralPath $startMenuDir)) { New-Item -ItemType Directory -Force -Path $startMenuDir | Out-Null }
-      $startLnk = Join-Path $startMenuDir 'Ashoka Cable TV Playout.lnk'
+      $startLnk = Join-Path $startMenuDir 'Ashoka Playout.lnk'
       $sc2 = $WshShell.CreateShortcut($startLnk)
       if ($nativeCompiled -and (Test-Path -LiteralPath $appExe)) {
         $sc2.TargetPath = $appExe
@@ -6816,10 +7176,10 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
       }
       $sc2.WorkingDirectory = $InstallDir
       $sc2.IconLocation = $shortcutIcon
-      $sc2.Description = 'Ashoka Cable TV Playout - Broadcast Automation Studio'
+      $sc2.Description = 'Ashoka Playout - Broadcast Automation Studio'
       $sc2.Save()
 
-      $uninstLnk = Join-Path $startMenuDir 'Uninstall Ashoka Cable TV Playout.lnk'
+      $uninstLnk = Join-Path $startMenuDir 'Uninstall Ashoka Playout.lnk'
       $sc3 = $WshShell.CreateShortcut($uninstLnk)
       if (Test-Path -LiteralPath $uninstExe) {
         $sc3.TargetPath = $uninstExe
@@ -6832,18 +7192,19 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
       }
       $sc3.WorkingDirectory = $InstallDir
       $sc3.IconLocation = $shortcutIcon
-      $sc3.Description = 'Uninstall Ashoka Cable TV Playout'
+      $sc3.Description = 'Uninstall Ashoka Playout'
       $sc3.Save()
     } catch {}
   }
 
   if ($OnProgress) { & $OnProgress 88 'Registering Windows Add/Remove Programs uninstaller...' }
   try {
-    $regPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ashoka_MSO_Playlist'
+    Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ashoka_MSO_Playlist' -Recurse -Force -ErrorAction SilentlyContinue
+    $regPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AshokaPlayout'
     if (!(Test-Path $regPath)) { New-Item -Path $regPath -Force | Out-Null }
-    Set-ItemProperty -Path $regPath -Name 'DisplayName' -Value 'Ashoka Cable TV Playout'
-    Set-ItemProperty -Path $regPath -Name 'DisplayVersion' -Value '5.0.0'
-    Set-ItemProperty -Path $regPath -Name 'Publisher' -Value 'Ashoka Media Technology'
+    Set-ItemProperty -Path $regPath -Name 'DisplayName' -Value 'Ashoka Playout'
+    Set-ItemProperty -Path $regPath -Name 'DisplayVersion' -Value '1.0.0'
+    Set-ItemProperty -Path $regPath -Name 'Publisher' -Value 'Ashoka Media Tech'
     Set-ItemProperty -Path $regPath -Name 'DisplayIcon' -Value $shortcutIcon
     Set-ItemProperty -Path $regPath -Name 'InstallLocation' -Value $InstallDir
     if (Test-Path -LiteralPath $uninstExe) {
@@ -6868,7 +7229,7 @@ function Invoke-AshokaInstall([string]$InstallDir, [bool]$MakeDesktop, [bool]$Ma
     }
   } catch {}
 
-  if ($OnProgress) { & $OnProgress 100 'Installation complete! Opening Ashoka Cable TV Playout...' }
+  if ($OnProgress) { & $OnProgress 100 'Installation complete! Opening Ashoka Playout...' }
 }
 
 $silentMode = $false
@@ -6895,7 +7256,7 @@ try {
   [System.Windows.Forms.Application]::EnableVisualStyles()
 
   $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'Ashoka Cable TV Playout 5.0 Setup'
+  $form.Text = 'Ashoka Playout Setup'
   $form.Size = New-Object System.Drawing.Size(540, 360)
   $form.StartPosition = 'CenterScreen'
   $form.FormBorderStyle = 'FixedDialog'
@@ -6907,7 +7268,7 @@ try {
   }
 
   $lblTitle = New-Object System.Windows.Forms.Label
-  $lblTitle.Text = 'ASHOKA CABLE TV PLAYOUT 5.0'
+  $lblTitle.Text = 'ASHOKA PLAYOUT'
   $lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
   $lblTitle.ForeColor = [System.Drawing.Color]::FromArgb(251, 191, 36)
   $lblTitle.Location = New-Object System.Drawing.Point(22, 18)
@@ -6947,7 +7308,7 @@ try {
   $form.Controls.Add($chkMenu)
 
   $chkLaunch = New-Object System.Windows.Forms.CheckBox
-  $chkLaunch.Text = 'Open Ashoka Cable TV Playout immediately after install'
+  $chkLaunch.Text = 'Open Ashoka Playout immediately after install'
   $chkLaunch.Checked = $true
   $chkLaunch.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
   $chkLaunch.ForeColor = [System.Drawing.Color]::FromArgb(52, 211, 153)
@@ -6964,7 +7325,7 @@ try {
   $form.Controls.Add($bar)
 
   $lblStep = New-Object System.Windows.Forms.Label
-  $lblStep.Text = 'Installing Ashoka Cable TV Playout automatically...'
+  $lblStep.Text = 'Installing Ashoka Playout automatically...'
   $lblStep.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
   $lblStep.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
   $lblStep.Location = New-Object System.Drawing.Point(22, 230)
@@ -7076,7 +7437,7 @@ try {
 
   cachedDistMtimeMs = currentDistMtimeMs;
   cachedSelfExtractingSetupExe = buildWindowsGuiExeWithIcon(bootstrapCmd, 0, overlayBuf, {
-    fileDescription: 'Ashoka Cable TV Playout 5.0 Setup',
+    fileDescription: 'Ashoka Playout Setup',
     originalFilename: 'ashokacabletvplayout.settop.exe',
   });
   return cachedSelfExtractingSetupExe;

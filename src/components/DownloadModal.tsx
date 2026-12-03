@@ -62,7 +62,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ onClose }) => {
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/assets/ashoka-icon.svg?v=2026.12"
-              alt="Ashoka Cable TV Playout Icon"
+              alt="Ashoka Playout Icon"
               className="w-10 h-10 rounded-lg border border-amber-500/60 bg-slate-950 p-0.5 shrink-0"
             />
             <div className="min-w-0">
@@ -186,7 +186,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ onClose }) => {
             <div className="p-3 rounded-lg bg-slate-900/80 border border-slate-800">
               <div className="font-bold text-white mb-1">2. Install</div>
               <p className="text-slate-400">
-                Run setup to install locally, create Desktop &amp; Start Menu shortcuts, and launch Ashoka Cable TV Playout.
+                Run setup to install locally, create Desktop &amp; Start Menu shortcuts, and launch Ashoka Playout.
               </p>
             </div>
             <div className="p-3 rounded-lg bg-slate-900/80 border border-slate-800">
@@ -202,7 +202,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({ onClose }) => {
         <div className="px-5 py-3 bg-[#0a0e18] border-t border-slate-800 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-slate-300">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            Ashoka Media Technology • N. N. Kanishq Kumar
+            Ashoka Media Tech • N. N. Kanishq Kumar
           </span>
           <span className="font-mono">© 2026 All Rights Reserved</span>
         </div>

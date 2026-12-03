@@ -1,6 +1,7 @@
 import type { LiveSceneConfig, LiveSceneLayer } from '../types/playout';
 import { aiChromaEngine, rgbToHex } from './aiChromaEngine';
 import { createLiveBroadcastCaptureStream } from '../utils/liveCaptureFallbackStream';
+import { attachBackgroundVideoElement, detachBackgroundVideoElement } from '../utils/hiddenVideoHost';
 
 interface LayerRuntime {
   layerId: string;
@@ -39,6 +40,13 @@ class LiveSceneCompositor {
   private audioDest: MediaStreamAudioDestinationNode | null = null;
   private connectedAudioTrackIds = new Set<string>();
   private connectedElementAudio = new WeakSet<HTMLMediaElement>();
+  private externalCameraStream: MediaStream | null = null;
+  private externalCameraDeviceId: string = '';
+
+  public provideExternalCameraStream(stream: MediaStream | null, deviceId?: string) {
+    this.externalCameraStream = stream;
+    this.externalCameraDeviceId = deviceId || '';
+  }
 
   private ensureCanvas(): CanvasRenderingContext2D | null {
     if (typeof document === 'undefined') return null;
@@ -182,6 +190,7 @@ class LiveSceneCompositor {
           liveRt.videoEl.playsInline = true;
           liveRt.videoEl.muted = true;
           liveRt.videoEl.autoplay = true;
+          attachBackgroundVideoElement(liveRt.videoEl);
         }
         if (liveRt.videoEl.srcObject !== prevStream) {
           liveRt.videoEl.srcObject = prevStream;
@@ -269,6 +278,9 @@ class LiveSceneCompositor {
   }
 
   private isStreamReferencedElsewhere(stream: MediaStream, exceptRt: LayerRuntime): boolean {
+    if (this.externalCameraStream === stream) {
+      return true;
+    }
     for (const rt of this.runtimes.values()) {
       if (rt !== exceptRt && (rt.mediaStream === stream || rt.browserCaptureStream === stream)) {
         return true;
@@ -288,7 +300,9 @@ class LiveSceneCompositor {
         rt.videoEl.pause();
         rt.videoEl.srcObject = null;
         rt.videoEl.removeAttribute('src');
+        rt.videoEl.load();
       } catch {}
+      detachBackgroundVideoElement(rt.videoEl);
     }
     if (
       rt.mediaStream &&
@@ -346,6 +360,7 @@ class LiveSceneCompositor {
         rt.videoEl.playsInline = true;
         rt.videoEl.muted = true;
         rt.videoEl.autoplay = true;
+        attachBackgroundVideoElement(rt.videoEl);
       }
       rt.videoEl.srcObject = stream;
       rt.videoEl.play().catch(() => {});
@@ -381,6 +396,7 @@ class LiveSceneCompositor {
         rt.videoEl.playsInline = true;
         rt.videoEl.muted = true;
         rt.videoEl.autoplay = true;
+        attachBackgroundVideoElement(rt.videoEl);
       }
       if (rt.videoEl.srcObject !== counterpart.mediaStream) {
         rt.videoEl.srcObject = counterpart.mediaStream;
@@ -388,6 +404,30 @@ class LiveSceneCompositor {
       rt.videoEl.play().catch(() => {});
       if (!isPreview) {
         this.tapStreamAudio(counterpart.mediaStream);
+      }
+      return;
+    }
+
+    if (
+      this.externalCameraStream &&
+      this.externalCameraStream.getVideoTracks().some((t) => t.readyState === 'live') &&
+      (!deviceId || !this.externalCameraDeviceId || this.externalCameraDeviceId === deviceId)
+    ) {
+      rt.mediaStream = this.externalCameraStream;
+      if (!rt.videoEl) {
+        rt.videoEl = document.createElement('video');
+        rt.videoEl.playsInline = true;
+        rt.videoEl.muted = true;
+        rt.videoEl.autoplay = true;
+        attachBackgroundVideoElement(rt.videoEl);
+      }
+      if (rt.videoEl.srcObject !== this.externalCameraStream) {
+        rt.videoEl.srcObject = this.externalCameraStream;
+      }
+      rt.videoEl.play().catch(() => {});
+      if (!isPreview) {
+        this.tapStreamAudio(this.externalCameraStream);
+        this.renderComposite();
       }
       return;
     }
@@ -432,6 +472,7 @@ class LiveSceneCompositor {
       rt.videoEl.playsInline = true;
       rt.videoEl.muted = true;
       rt.videoEl.autoplay = true;
+      attachBackgroundVideoElement(rt.videoEl);
     }
     rt.videoEl.srcObject = stream;
     rt.videoEl.onloadedmetadata = () => {
@@ -560,9 +601,11 @@ class LiveSceneCompositor {
       if (!rt.videoEl) {
         rt.videoEl = document.createElement('video');
         rt.videoEl.playsInline = true;
-        rt.videoEl.crossOrigin = 'anonymous';
+        rt.videoEl.muted = true;
         rt.videoEl.autoplay = true;
+        rt.videoEl.crossOrigin = 'anonymous';
         rt.videoEl.muted = isPreview ? true : layer.muted !== false;
+        attachBackgroundVideoElement(rt.videoEl);
 
         const handleSceneVideoBadOrBlack = (el: HTMLVideoElement) => {
           el.muted = true;
@@ -904,7 +947,9 @@ class LiveSceneCompositor {
     const ctx = this.ensureCanvas();
     if (!ctx) return;
     this.lastDrawMs = Date.now();
-    this.renderToTargetCanvas(ctx, 1920, 1080, this.activeConfig);
+    try {
+      this.renderToTargetCanvas(ctx, 1920, 1080, this.activeConfig);
+    } catch {}
   }
 }
 

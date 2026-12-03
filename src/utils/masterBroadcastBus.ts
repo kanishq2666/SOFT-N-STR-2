@@ -123,8 +123,8 @@ class MasterBroadcastBus {
   public getMasterCanvas(): HTMLCanvasElement | null {
     if (typeof document === 'undefined') return null;
     const lowRes = this.isLowResourceActive();
-    const targetW = lowRes ? 854 : 1280;
-    const targetH = lowRes ? 480 : 720;
+    const targetW = lowRes ? 1280 : 1920;
+    const targetH = lowRes ? 720 : 1080;
     if (!this.masterCanvas) {
       const c = document.createElement('canvas');
       c.width = targetW;
@@ -872,7 +872,7 @@ class MasterBroadcastBus {
     this.closePeer(viewerId);
 
     const lowRes = this.isLowResourceActive();
-    const targetFps = lowRes ? 20 : 30;
+    const targetFps = lowRes ? 24 : 30;
     const stream = this.getMasterBroadcastStream(targetFps);
     if (!stream) return;
     if (this.audioCtx && this.audioCtx.state === 'suspended') {
@@ -899,10 +899,10 @@ class MasterBroadcastBus {
             if (!params.encodings || params.encodings.length === 0) {
               params.encodings = [{}];
             }
-            // Adaptive WebRTC encoding: 1.2 Mbps @ 480p20 for Core i3, 4.5 Mbps @ 720p30 for high-spec systems
-            params.encodings[0].maxBitrate = lowRes ? 1_200_000 : 4_500_000;
+            // High-clarity WebRTC encoding: 4 Mbps @ 720p24 on Core i3, 10 Mbps @ 1080p30 on standard PCs
+            params.encodings[0].maxBitrate = lowRes ? 4_000_000 : 10_000_000;
             params.encodings[0].maxFramerate = targetFps;
-            (params as any).degradationPreference = 'maintain-framerate';
+            (params as any).degradationPreference = 'maintain-resolution';
             sender.setParameters(params).catch(() => {});
           } catch {}
         }

@@ -16,8 +16,8 @@ import {
 } from './newsCardEngine';
 
 describe('newsCardEngine', () => {
-  it('exposes 14 clean broadcast templates including Impact Crimson Frame and Steel Plate Breaking without third-party channel names', () => {
-    assert.equal(NEWS_CARD_TEMPLATES.length, 14);
+  it('exposes 17 clean broadcast templates including Impact Crimson Frame and Steel Plate Breaking without third-party channel names', () => {
+    assert.equal(NEWS_CARD_TEMPLATES.length, 17);
     assert.equal(
       NEWS_CARD_TEMPLATES.some(
         (t) =>
@@ -44,7 +44,7 @@ describe('newsCardEngine', () => {
     assert.equal(normalizeTemplateId('steel_plate_breaking'), 'steel_plate_breaking');
 
     const cfg = createDefaultNewsCardPlayoutConfig('/uploads/logo.png');
-    assert.equal(cfg.cards.length, 4);
+    assert.equal(cfg.cards.length, 5);
     assert.equal(cfg.cards[0].cg.locationText, 'Salem');
     assert.equal(cfg.cards[0].cg.lineHeight, 1.45);
     assert.equal(cfg.cards[0].cg.mediaFitMode, 'fill');

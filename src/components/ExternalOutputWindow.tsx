@@ -31,6 +31,7 @@ import {
 } from '../utils/youtubeLive';
 import { requestFullscreenOnDisplay } from '../utils/displayManager';
 import { ensureCustomFontsStylesheetLoaded } from '../utils/systemFonts';
+import { setHiddenVideoHostContainer } from '../utils/hiddenVideoHost';
 import { getActiveNewsCard, resolveActiveNewsCardMedia } from '../utils/newsCardEngine';
 import {
   buildTranscodePlayUrl,
@@ -63,6 +64,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
   onExitOutputMode,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const cgBgVideoHostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rtcVideoRef = useRef<HTMLVideoElement | null>(null);
   const rtcStreamTrackSigRef = useRef<string>('');
@@ -112,6 +114,13 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
   });
 
   useEffect(() => {
+    setHiddenVideoHostContainer(cgBgVideoHostRef.current);
+    return () => {
+      setHiddenVideoHostContainer(null);
+    };
+  }, []);
+
+  useEffect(() => {
     directRefs.current = {
       activeVideoElement,
       activeOverlayVideoElement,
@@ -143,6 +152,10 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
   const internalLShapeVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const liveStreamRef = useRef<MediaStream | null>(null);
+  const hasLocalHardwareCamRef = useRef<boolean>(false);
+  const relayedCamCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const relayedCamUpdatedAtRef = useRef<number>(0);
+  const relayedCamSourceTypeRef = useRef<string>('');
   const hlsRef = useRef<Hls | null>(null);
   const mainHlsRef = useRef<Hls | null>(null);
   const progHlsRef = useRef<Hls | null>(null);
@@ -353,11 +366,45 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     !isCleanPlayout &&
     shouldUseDirectHardwareDisplayPlayback(liveChannel);
 
+  const activeNewsCardNativeReady = (() => {
+    const ncp = liveChannel.newsCardPlayout;
+    if (!ncp?.active || liveChannel.activeEveryNMinAd || liveChannel.activeProgramId) return false;
+    const cards = Array.isArray(ncp.cards) ? ncp.cards : [];
+    const activeCard =
+      cards.find((c) => c.id === ncp.activeCardId) || cards[ncp.currentIndex || 0] || cards[0];
+    if (!activeCard) return true;
+    const isUnrecoverableBlob = (u?: string, srv?: string, name?: string) => {
+      const raw = String(u || '').trim();
+      const s = String(srv || '').trim();
+      const nm = String(name || '').trim();
+      return raw.startsWith('blob:') && (!s || s.startsWith('blob:')) && !nm;
+    };
+    if (activeCard.template === 'custom_cg' && Array.isArray(activeCard.customCgTemplate?.layers)) {
+      const hasBareBlobLayer = activeCard.customCgTemplate!.layers.some(
+        (l) =>
+          l &&
+          l.visible !== false &&
+          (l.type === 'video' || l.type === 'image' || l.type === 'swf_flash') &&
+          isUnrecoverableBlob(l.mediaUrl, l.serverUrl, l.fileName || l.name)
+      );
+      if (hasBareBlobLayer) return false;
+    }
+    const resolved = resolveActiveNewsCardMedia(activeCard);
+    if (
+      (resolved.kind === 'video' || resolved.kind === 'image') &&
+      isUnrecoverableBlob(resolved.url, resolved.serverUrl, resolved.fileName)
+    ) {
+      return false;
+    }
+    return true;
+  })();
+
   const needsMasterRtcBridge =
     isStandaloneWindow &&
     !isCleanPlayout &&
     !isYouTubeLiveStageActive(liveChannel) &&
-    !preferDirectGpuPlayback;
+    !preferDirectGpuPlayback &&
+    !activeNewsCardNativeReady;
 
   const showRtcStage = rtcActive && rtcHasVideoFrame;
 
@@ -377,7 +424,12 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       setRtcActive(false);
       setRtcHasVideoFrame(false);
       setRtcWarmWaitDone(true);
-      return;
+      const retryTimer = window.setTimeout(() => {
+        rtcFallbackLockedRef.current = false;
+        rtcFailCountRef.current = 1;
+        setRtcReconnectSeq((prev) => prev + 1);
+      }, 20_000);
+      return () => window.clearTimeout(retryTimer);
     }
 
     if (rtcFailCountRef.current === 0) {
@@ -389,6 +441,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       rtcFailCountRef.current += 1;
       if (rtcFailCountRef.current >= 2) {
         rtcFallbackLockedRef.current = true;
+        setRtcReconnectSeq((prev) => prev + 1);
       }
       setRtcWarmWaitDone(true);
     }, 2200);
@@ -396,6 +449,8 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     const disconnect = connectDisplayStreamReceiver(
       (stream) => {
         window.clearTimeout(graceTimer);
+        rtcFallbackLockedRef.current = false;
+        rtcFailCountRef.current = 0;
         rtcStreamRef.current = stream;
         setRtcActive(true);
         const alreadyHasFrame = Boolean(
@@ -741,10 +796,12 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                     layers: Array.isArray(c.customCgTemplate.layers)
                       ? c.customCgTemplate.layers.map((lyr: any) => ({
                           ...lyr,
-                          mediaUrl: fixMaybeBlob(lyr.mediaUrl, lyr.serverUrl, lyr.name),
-                          serverUrl: fixMaybeBlob(lyr.serverUrl, lyr.mediaUrl, lyr.name),
+                          mediaUrl: fixMaybeBlob(lyr.mediaUrl, lyr.serverUrl, lyr.fileName || lyr.name),
+                          serverUrl: fixMaybeBlob(lyr.serverUrl, lyr.mediaUrl, lyr.fileName || lyr.name),
                           sequenceUrls: Array.isArray(lyr.sequenceUrls)
-                            ? lyr.sequenceUrls.map((su: string) => fixMaybeBlob(su, undefined, lyr.name))
+                            ? lyr.sequenceUrls.map((su: string) =>
+                                fixMaybeBlob(su, undefined, lyr.fileName || lyr.name)
+                              )
                             : lyr.sequenceUrls,
                         }))
                       : c.customCgTemplate.layers,
@@ -1186,8 +1243,8 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     const pollMs =
       resolveEffectivePerformanceMode(liveChannelRef.current?.transmission?.engineSettings?.performanceMode) ===
       'low_resource'
-        ? 200
-        : 130;
+        ? 95
+        : 65;
     const pollTimer = setInterval(pullLiveSync, pollMs);
     return () => {
       cancelled = true;
@@ -1298,7 +1355,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
   }, [onExitOutputMode, targetDisplayIndex]);
 
   const useStandaloneFallbackDecoders =
-    !hasDirectStudioVideo && !showRtcStage && (!needsMasterRtcBridge || rtcWarmWaitDone);
+    !hasDirectStudioVideo && !showRtcStage && (Boolean(rtcWarmWaitDone) || !needsMasterRtcBridge || true);
 
   const overlayPlaylistSig = [
     ...(liveChannel.bottomOverlay?.playlist || []).map((i) => `${i.id}:${(i as any).serverUrl || i.url || ''}:${i.enabled !== false}`),
@@ -2016,6 +2073,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       if (isStandaloneWindow) {
         liveSceneCompositor.stopAll();
       }
+      hasLocalHardwareCamRef.current = false;
       stopFallbackCaptureStream();
       liveStreamRef.current?.getTracks().forEach((t) => t.stop());
       liveStreamRef.current = null;
@@ -2037,6 +2095,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
 
     // Live Chroma Key + Multi-Layer CG Scene Studio (full Live Input OR News Card Camera Chroma option)
     if (needsNewsCardChroma || (!needsNewsCardCamera && live?.sourceType === 'scene')) {
+      hasLocalHardwareCamRef.current = false;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -2080,9 +2139,11 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
         undefined;
       const attachCamera = async () => {
         const hasLiveTrack = Boolean(
-          liveStreamRef.current &&
+          hasLocalHardwareCamRef.current &&
+            liveStreamRef.current &&
             liveStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live')
         );
+        let acquiredHardwareCam = hasLiveTrack;
         if (!hasLiveTrack && navigator.mediaDevices?.getUserMedia) {
           liveStreamRef.current?.getTracks().forEach((t) => t.stop());
           liveStreamRef.current = null;
@@ -2099,16 +2160,23 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                 : { width: { ideal: camW }, height: { ideal: camH }, frameRate: { ideal: camFps } },
               audio: true,
             });
+            acquiredHardwareCam = Boolean(
+              liveStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live')
+            );
           } catch {
             try {
               liveStreamRef.current = await navigator.mediaDevices.getUserMedia({
                 video: requestedDeviceId ? { deviceId: { ideal: requestedDeviceId } } : true,
                 audio: false,
               });
+              acquiredHardwareCam = Boolean(
+                liveStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live')
+              );
             } catch {}
           }
         }
         if (cancelled) return;
+        hasLocalHardwareCamRef.current = acquiredHardwareCam;
         if (!liveStreamRef.current) {
           liveStreamRef.current = createLiveBroadcastCaptureStream('camera', requestedDeviceId);
         }
@@ -2235,6 +2303,102 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     liveChannel.transmission?.audio?.audioOutputTarget,
     liveChannel.transmission?.audio?.masterVolume,
   ]);
+
+  // Receive relayed Live Camera / Scene Studio frames from Studio when standalone Display 2
+  // runs in fallback decoder mode on systems where hardware camera/screen capture is locked to Studio
+  const relayActiveNewsCard =
+    liveChannel.newsCardPlayout?.active && !activeAd && !activeProg
+      ? getActiveNewsCard(liveChannel.newsCardPlayout).card
+      : null;
+  const needsNewsCardCameraRelayNow = Boolean(
+    relayActiveNewsCard &&
+      (resolveActiveNewsCardMedia(relayActiveNewsCard).kind === 'camera' ||
+        relayActiveNewsCard.cameraEnabled ||
+        relayActiveNewsCard.template === 'video_camera_split_black' ||
+        relayActiveNewsCard.template === 'camera_video_flash_black' ||
+        (relayActiveNewsCard.template === 'custom_cg' &&
+          relayActiveNewsCard.customCgTemplate?.layers?.some(
+            (l) => l.visible !== false && l.type === 'camera'
+          )))
+  );
+  const needsCameraOrSceneRelayNow =
+    useStandaloneFallbackDecoders &&
+    liveChannel.status === 'PLAYING' &&
+    !activeAd &&
+    !activeProg &&
+    (needsNewsCardCameraRelayNow ||
+      (Boolean(liveChannel.liveInput?.active) &&
+        (liveChannel.liveInput?.sourceType === 'camera' ||
+          liveChannel.liveInput?.sourceType === 'scene')));
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (!needsCameraOrSceneRelayNow) {
+      relayedCamUpdatedAtRef.current = 0;
+      relayedCamSourceTypeRef.current = '';
+      return;
+    }
+
+    if (!relayedCamCanvasRef.current) {
+      const c = document.createElement('canvas');
+      c.width = 1280;
+      c.height = 720;
+      relayedCamCanvasRef.current = c;
+    }
+    const decodeImg = new Image();
+    let lastSeq = 0;
+    let inFlight = false;
+    let disposed = false;
+
+    const timer = window.setInterval(() => {
+      if (disposed || inFlight) return;
+      inFlight = true;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller ? window.setTimeout(() => controller.abort(), 1400) : null;
+      fetch(`/api/display/camera-frame?sinceSeq=${lastSeq}`, {
+        cache: 'no-store',
+        signal: controller?.signal,
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          if (disposed || !res) return;
+          if (!res.active) {
+            relayedCamUpdatedAtRef.current = 0;
+            return;
+          }
+          if (typeof res.seq === 'number') {
+            lastSeq = res.seq;
+          }
+          if (typeof res.dataUrl === 'string' && res.dataUrl.length > 80) {
+            const srcType = String(res.sourceType || 'camera');
+            decodeImg.onload = () => {
+              if (disposed) return;
+              const targetCanvas = relayedCamCanvasRef.current;
+              if (!targetCanvas) return;
+              const tCtx = targetCanvas.getContext('2d');
+              if (!tCtx) return;
+              if (decodeImg.naturalWidth > 0 && decodeImg.naturalHeight > 0) {
+                tCtx.drawImage(decodeImg, 0, 0, targetCanvas.width, targetCanvas.height);
+                relayedCamUpdatedAtRef.current = Date.now();
+                relayedCamSourceTypeRef.current = srcType;
+              }
+            };
+            decodeImg.src = res.dataUrl;
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (timeoutId) window.clearTimeout(timeoutId);
+          inFlight = false;
+        });
+    }, 65);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [needsCameraOrSceneRelayNow]);
 
   // Overlays decoders for fallback mode (matches App.tsx & videoGenerator enabled-item selection)
   const resolveEnabledOverlayItem = <T extends { enabled?: boolean }>(
@@ -2425,6 +2589,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
         if (!vid.paused) vid.pause();
         vid.muted = true;
       } else if (!isNewsOnAir || !activeCard || !isVideoOrHls) {
+        videoGenerator.pauseIdleCgVideos();
         if (internalNewsCardHlsRef.current) {
           try {
             internalNewsCardHlsRef.current.destroy();
@@ -2437,12 +2602,20 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
           vid.load();
         }
         delete vid.dataset.clipKey;
+        delete vid.dataset.logicalClip;
         delete vid.dataset.triedVlcStream;
       } else {
         const rawVideoUrl = String(resolvedMedia.serverUrl || resolvedMedia.url || '').trim();
         const isLowResNews =
           resolveEffectivePerformanceMode(liveChannel.transmission?.engineSettings?.performanceMode) ===
           'low_resource';
+        const baseNameKey = String(
+          resolvedMedia.fileName || activeCard.videoFileName || rawVideoUrl
+        )
+          .trim()
+          .toLowerCase();
+        const logicalClipKey = `${activeCard.id}:${resolvedMedia.clipIndex}:${resolvedMedia.kind}:${baseNameKey}`;
+
         const applyVideoUrl = (resolvedPlayUrl: string) => {
           if (cancelled || !resolvedPlayUrl) return;
           const liveResolved = buildLiveStreamPlayUrl(
@@ -2460,11 +2633,23 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
           const effectiveIsHls =
             liveResolved.isHls || effectivePlayUrl.includes('/api/media/hls-manifest');
           const clipKey = `${activeCard.id}:${resolvedMedia.clipIndex}:${resolvedMedia.kind}:${effectivePlayUrl}`;
-          if (vid.dataset.clipKey !== clipKey) {
+
+          // Avoid jarring mid-playback reset if /api/media/by-name/ already loaded healthy frames
+          // and serverUrl later resolves to /uploads/... for the exact same logical clip.
+          const alreadyPlayingSameLogicalClip =
+            vid.dataset.logicalClip === logicalClipKey &&
+            vid.readyState >= 2 &&
+            vid.videoWidth > 0 &&
+            !vid.error &&
+            Boolean(vid.getAttribute('src'));
+
+          if (vid.dataset.clipKey !== clipKey && !alreadyPlayingSameLogicalClip) {
             vid.dataset.clipKey = clipKey;
+            vid.dataset.logicalClip = logicalClipKey;
             delete vid.dataset.triedVlcStream;
             delete vid.dataset.triedServerFallback;
             delete vid.dataset.triedVault;
+            delete vid.dataset.retryCount;
             if (internalNewsCardHlsRef.current) {
               try {
                 internalNewsCardHlsRef.current.destroy();
@@ -2672,6 +2857,8 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
           if (stall.stuckTicks >= 8 && nowMs - stall.lastRecoverAt >= 7000) {
             stall.lastRecoverAt = nowMs;
             stall.stuckTicks = 0;
+            const strikes = Number(activeV.dataset.stallStrikes || '0') + 1;
+            activeV.dataset.stallStrikes = String(strikes);
             const activeHls =
               activeV === internalLiveVideoRef.current
                 ? hlsRef.current
@@ -2696,6 +2883,22 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                 const base = activeV.src.replace(/([?&])_r=\d+/g, '').replace(/[?&]$/, '');
                 activeV.src = `${base}${base.includes('?') ? '&' : '?'}_r=${nowMs}`;
                 activeV.load();
+              } catch {}
+            } else if (strikes >= 2 && activeV.src && !activeV.src.startsWith('blob:')) {
+              activeV.dataset.stallStrikes = '0';
+              try {
+                const base = activeV.src.replace(/([?&])_r=\d+/g, '').replace(/[?&]$/, '');
+                activeV.src = `${base}${base.includes('?') ? '&' : '?'}_r=${nowMs}`;
+                activeV.load();
+                if (curT > 1) {
+                  const resumeT = curT;
+                  const onLoaded = () => {
+                    try {
+                      activeV.currentTime = resumeT;
+                    } catch {}
+                  };
+                  activeV.addEventListener('loadedmetadata', onLoaded, { once: true });
+                }
               } catch {}
             } else if (activeV.readyState >= 2) {
               try {
@@ -2856,10 +3059,10 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       right: 0,
       width: 64,
       height: 36,
-      opacity: 0.02,
+      opacity: 1,
       overflow: 'hidden',
       pointerEvents: 'none',
-      zIndex: 1,
+      zIndex: 0,
     };
   };
 
@@ -2917,6 +3120,20 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
         lastDrawTs = timestamp;
         const activeVideo = getActiveOutputVideoElement();
         const refs = directRefs.current;
+        const hasFreshRelayCam =
+          relayedCamUpdatedAtRef.current > 0 &&
+          Date.now() - relayedCamUpdatedAtRef.current < 4200 &&
+          Boolean(relayedCamCanvasRef.current);
+        const localCamEl = internalLiveVideoRef.current;
+        const localCamHasRealFrames =
+          hasLocalHardwareCamRef.current &&
+          Boolean(localCamEl && localCamEl.readyState >= 2 && localCamEl.videoWidth > 0);
+        const liveCamElToUse =
+          refs.activeLiveCameraVideoElement ||
+          (hasFreshRelayCam &&
+          (!localCamHasRealFrames || relayedCamSourceTypeRef.current === 'scene')
+            ? null
+            : internalLiveVideoRef.current);
         videoGenerator.renderChannelFrame(
           canvas,
           ch,
@@ -2933,8 +3150,8 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             isBroadcastOutput: true,
             newsCardVideoElement:
               refs.activeNewsCardVideoElement || internalNewsCardVideoRef.current,
-            liveCameraVideoElement:
-              refs.activeLiveCameraVideoElement || internalLiveVideoRef.current,
+            liveCameraVideoElement: liveCamElToUse,
+            liveCameraCanvas: hasFreshRelayCam ? relayedCamCanvasRef.current : null,
           }
         );
       }
@@ -2976,6 +3193,21 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       }}
       className="fixed inset-0 z-[200] w-screen h-screen bg-black flex items-center justify-center overflow-hidden select-none outline-none cursor-none"
     >
+      {/* Compositor-visible host for background CG / custom_cg videos inside the opaque Display 2 stacking context */}
+      <div
+        ref={cgBgVideoHostRef}
+        style={{
+          position: 'fixed',
+          bottom: 0,
+          left: 0,
+          width: 64,
+          height: 36,
+          opacity: 1,
+          overflow: 'hidden',
+          pointerEvents: 'none',
+          zIndex: 0,
+        }}
+      />
       {/* Compositor-Visible Background Video Decoders (behind opaque stage/canvas so Core i3 Intel HD GPU NEVER throttles frames) */}
       {useStandaloneFallbackDecoders && (
         <div
@@ -3136,6 +3368,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             playsInline
             autoPlay
             preload="auto"
+            crossOrigin="anonymous"
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               if (liveChannelRef.current.newsCardPlayout?.active && liveChannelRef.current.status === 'PLAYING' && v.paused) {
@@ -3186,6 +3419,17 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                 });
               }
             }}
+            onStalled={(e) => {
+              const v = e.currentTarget;
+              const chNow = liveChannelRef.current;
+              if (!chNow.newsCardPlayout?.active || chNow.status !== 'PLAYING') return;
+              if (v.readyState >= 2 && v.paused) {
+                v.play().catch(() => {
+                  v.muted = true;
+                  v.play().catch(() => {});
+                });
+              }
+            }}
             onError={(e) => {
               const v = e.currentTarget;
               const chNow = liveChannelRef.current;
@@ -3193,11 +3437,45 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                 ? getActiveNewsCard(chNow.newsCardPlayout).card
                 : null;
               const activeMediaNow = resolveActiveNewsCardMedia(activeCardNow);
+
+              const scheduleNewsVideoRetry = () => {
+                const retryN = Number(v.dataset.retryCount || '0');
+                const nmRetry = (activeMediaNow.fileName || activeCardNow?.videoFileName || '').trim();
+                const retryBaseUrl =
+                  (activeMediaNow.serverUrl && !String(activeMediaNow.serverUrl).startsWith('blob:')
+                    ? String(activeMediaNow.serverUrl)
+                    : '') ||
+                  (nmRetry ? `/api/media/by-name/${encodeURIComponent(nmRetry)}` : '');
+                if (retryN < 40 && retryBaseUrl) {
+                  v.dataset.retryCount = String(retryN + 1);
+                  const expectedKey = v.dataset.clipKey;
+                  const delayMs = retryN < 12 ? 350 : Math.min(2000, 550 + (retryN - 12) * 150);
+                  window.setTimeout(() => {
+                    if (
+                      expectedKey &&
+                      v.dataset.clipKey === expectedKey &&
+                      (v.error || v.readyState === 0 || v.videoWidth === 0)
+                    ) {
+                      delete v.dataset.triedServerFallback;
+                      delete v.dataset.triedVlcStream;
+                      v.src = `${retryBaseUrl}${retryBaseUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`;
+                      v.load();
+                      v.play().catch(() => {
+                        v.muted = true;
+                        v.play().catch(() => {});
+                      });
+                    }
+                  }, delayMs);
+                }
+              };
+
               if (v.dataset.triedServerFallback !== 'true' && activeCardNow) {
                 v.dataset.triedServerFallback = 'true';
                 const nm = activeMediaNow.fileName || activeCardNow.videoFileName || '';
                 const fb =
-                  activeMediaNow.serverUrl ||
+                  (activeMediaNow.serverUrl && !String(activeMediaNow.serverUrl).startsWith('blob:')
+                    ? String(activeMediaNow.serverUrl)
+                    : '') ||
                   (nm ? `/api/media/by-name/${encodeURIComponent(nm)}` : '');
                 if (fb && !fb.startsWith('blob:') && !v.src.includes(fb)) {
                   v.src = fb;
@@ -3209,6 +3487,8 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                   return;
                 }
               }
+
+              // Check whether the file is simply still uploading (HTTP 404) before spawning VLC/FFmpeg
               if (v.dataset.triedVlcStream !== 'true') {
                 try {
                   const parsed = new URL(v.src, window.location.origin);
@@ -3217,21 +3497,34 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                     parsed.pathname.startsWith('/api/media/by-name/') ||
                     parsed.pathname.startsWith('/api/media/local-file')
                   ) {
-                    v.dataset.triedVlcStream = 'true';
-                    v.src = buildTranscodePlayUrl(
-                      parsed.pathname + parsed.search,
-                      liveChannelRef.current.transmission?.engineSettings,
-                      false
-                    );
-                    v.load();
-                    v.play().catch(() => {
-                      v.muted = true;
-                      v.play().catch(() => {});
-                    });
+                    const expectedKey = v.dataset.clipKey;
+                    fetch(parsed.pathname + parsed.search, { method: 'HEAD' })
+                      .then((headRes) => {
+                        if (expectedKey && v.dataset.clipKey !== expectedKey) return;
+                        if (headRes.status === 404) {
+                          scheduleNewsVideoRetry();
+                          return;
+                        }
+                        v.dataset.triedVlcStream = 'true';
+                        v.src = buildTranscodePlayUrl(
+                          parsed.pathname + parsed.search,
+                          liveChannelRef.current.transmission?.engineSettings,
+                          false
+                        );
+                        v.load();
+                        v.play().catch(() => {
+                          v.muted = true;
+                          v.play().catch(() => {});
+                        });
+                      })
+                      .catch(() => {
+                        scheduleNewsVideoRetry();
+                      });
                     return;
                   }
                 } catch {}
               }
+
               if (v.dataset.triedVault !== 'true' && (activeMediaNow.vaultId || activeMediaNow.fileName)) {
                 v.dataset.triedVault = 'true';
                 getMediaFromOfflineVault(activeMediaNow.vaultId, activeMediaNow.fileName).then((rec) => {
@@ -3245,6 +3538,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                   }
                 });
               }
+              scheduleNewsVideoRetry();
             }}
           />
           <audio
@@ -3295,7 +3589,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
                     top: 0,
                     width: 160,
                     height: 90,
-                    opacity: 0.01,
+                    opacity: 1,
                     pointerEvents: 'none',
                     zIndex: 0,
                   }
@@ -3324,7 +3618,9 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
               ? { width: '100vw', height: '100vh' }
               : { width: '100vw', height: '56.25vw', maxWidth: '177.7778vh', maxHeight: '100vh' }
           }
-          className="relative bg-black flex items-center justify-center overflow-hidden"
+          className={`relative flex items-center justify-center overflow-hidden ${
+            useHardwareVideoLayer ? 'bg-black' : 'bg-transparent'
+          }`}
         >
           {rtcAudioBlocked && !isAudioMuted && !isDisplay2AudioDisabled(liveChannel) && (
             <button

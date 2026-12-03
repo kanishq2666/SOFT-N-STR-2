@@ -409,14 +409,14 @@ export const BottomControlCards: React.FC<BottomControlCardsProps> = ({
         <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           <img
             src="/assets/ashoka-icon.svg"
-            alt="Ashoka Cable TV Playout"
+            alt="Ashoka Playout"
             className="w-5 h-5 rounded shrink-0"
           />
           <span className="text-[11px] font-bold text-slate-100 truncate">
-            Ashoka Cable TV Playout — Creator: N. N. Kanishq Kumar • Founder: Lakshmana Nagarajan (Ashoka Entertainment)
+            Ashoka Playout — Creator: N. N. Kanishq Kumar • Founder: Lakshmana Nagarajan (Ashoka Entertainment)
           </span>
           <span className="text-[10px] text-slate-400 truncate hidden 2xl:inline">
-            • © 2026 Ashoka Media Technology
+            • © 2026 Ashoka Media Tech
           </span>
         </div>
 

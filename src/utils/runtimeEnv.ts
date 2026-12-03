@@ -1,6 +1,6 @@
 /**
  * Runtime Environment Helper
- * Detects whether Ashoka MSO Playlist is running as the Installed Windows Desktop Software
+ * Detects whether Ashoka Playout is running as the Installed Windows Desktop Software
  * vs. the Web Browser Preview.
  */
 

@@ -149,7 +149,7 @@ interface LeftPlaylistWorkspaceProps {
       | NewsCardPlayoutConfig
       | ((prev: NewsCardPlayoutConfig) => NewsCardPlayoutConfig)
   ) => void;
-  onPlayNewsCardNow?: (cardIndex?: number) => void;
+  onPlayNewsCardNow?: (cardIndex?: number, overrideCardPatch?: Partial<any>, fallbackNewCard?: any) => void;
   onStopNewsCardPlayout?: () => void;
   onNextNewsCard?: () => void;
   onPrevNewsCard?: () => void;
@@ -3578,8 +3578,8 @@ export const LeftPlaylistWorkspace: React.FC<LeftPlaylistWorkspaceProps> = ({
           onUpdateNewsCardPlayout={(updater) => {
             if (onUpdateNewsCardPlayout) onUpdateNewsCardPlayout(updater);
           }}
-          onPlayNewsCardNow={(idx) => {
-            if (onPlayNewsCardNow) onPlayNewsCardNow(idx);
+          onPlayNewsCardNow={(idx, overrideCardPatch, fallbackNewCard) => {
+            if (onPlayNewsCardNow) onPlayNewsCardNow(idx, overrideCardPatch, fallbackNewCard);
           }}
           onStopNewsCardPlayout={() => {
             if (onStopNewsCardPlayout) onStopNewsCardPlayout();

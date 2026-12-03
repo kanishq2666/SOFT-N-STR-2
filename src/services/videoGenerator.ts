@@ -1,3 +1,4 @@
+import Hls from 'hls.js';
 import { TVChannel, AspectRatioMode, LogoItemConfig, OverlayBannerConfig, OverlayFitMode, BackInTimerConfig } from '../types/playout';
 import { DEFAULT_BACK_IN_TIMER_CONFIG } from '../components/BackInTimerEditorModal';
 import { swfEngine, isVideoFile, isImageUrl } from './swfEngine';
@@ -20,7 +21,12 @@ import {
 import { renderNewsBannerFrame } from '../utils/newsBannerEngine';
 import { getActiveNewsCard, renderNewsCardFrame, resolveActiveNewsCardMedia } from '../utils/newsCardEngine';
 import { createDefaultLiveSceneConfig } from '../utils/liveSceneHelpers';
-import { resolveEffectivePerformanceMode } from '../utils/playoutPlaybackEngine';
+import {
+  needsBackendTranscodeFallback,
+  resolveEffectivePerformanceMode,
+} from '../utils/playoutPlaybackEngine';
+import { buildTranscodePlayUrl } from './playbackEngine';
+import { attachBackgroundVideoElement, detachBackgroundVideoElement } from '../utils/hiddenVideoHost';
 
 interface DetectedLShapeLayout {
   isFullL: boolean;
@@ -50,6 +56,7 @@ class VideoGeneratorService {
   private imageCache: Map<string, HTMLImageElement> = new Map();
   private logoVideoCache: Map<string, HTMLVideoElement> = new Map();
   private cgVideoCache: Map<string, HTMLVideoElement> = new Map();
+  private cgHlsInstances: WeakMap<HTMLVideoElement, Hls> = new WeakMap();
   private lastBannerCanvas: Map<string, HTMLCanvasElement> = new Map();
   private lastBannerSnapshotMeta: Map<string, { url: string; ts: number }> = new Map();
   private logoSpriteCache: Map<string, HTMLCanvasElement> = new Map();
@@ -118,10 +125,17 @@ class VideoGeneratorService {
   private evictVideoElement(vid: HTMLVideoElement | null | undefined) {
     if (!vid) return;
     try {
+      const hls = this.cgHlsInstances.get(vid);
+      if (hls) {
+        this.cgHlsInstances.delete(vid);
+        hls.destroy();
+      }
       vid.pause();
+      vid.srcObject = null;
       vid.removeAttribute('src');
       vid.load();
     } catch {}
+    detachBackgroundVideoElement(vid);
   }
 
   public disposeUnusedCaches() {
@@ -172,6 +186,15 @@ class VideoGeneratorService {
       if (k === undefined) break;
       this.lShapeLayoutCache.delete(k);
     }
+  }
+
+  public pauseIdleCgVideos(activeUrls?: Set<string>) {
+    this.cgVideoCache.forEach((vid, key) => {
+      if (activeUrls && activeUrls.has(key)) return;
+      try {
+        if (!vid.paused) vid.pause();
+      } catch {}
+    });
   }
 
   public getCacheSizes(): Record<string, number> {
@@ -536,36 +559,82 @@ class VideoGeneratorService {
 
   /**
    * Helper to retrieve or cache an HTMLImageElement for PNG, SVG, and GIF rendering.
+   * On Display 2 standalone, bypasses foreign Studio blob: URLs immediately and retries cleanly if an upload is still in flight.
    */
   public getOrLoadImage(url: string, labelHint?: string): HTMLImageElement | null {
     if (!url || typeof url !== 'string') return null;
+    const cleanHint = String(labelHint || '').trim();
+    const isOutputWin =
+      typeof window !== 'undefined' && window.location.search.includes('output=true');
+    const resolvedInitialUrl =
+      url.startsWith('blob:') && isOutputWin && cleanHint
+        ? `/api/media/by-name/${encodeURIComponent(cleanHint)}`
+        : url;
+
     let img = this.imageCache.get(url);
     if (!img) {
       img = new Image();
       img.crossOrigin = 'anonymous';
-      img.src = url;
+      img.src = resolvedInitialUrl;
       img.onerror = () => {
-        if (!img || img.dataset.triedFallback === 'true') return;
-        img.dataset.triedFallback = 'true';
-        const cleanHint = String(labelHint || '').trim();
-        getMediaFromOfflineVault(undefined, cleanHint || url)
-          .then((rec) => {
-            if (rec?.blobUrl && img && img.src !== rec.blobUrl) {
-              img.src = rec.blobUrl;
+        if (!img) return;
+        const retries = Number(img.dataset.imgRetryCount || '0');
+        if (img.dataset.triedFallback !== 'true') {
+          img.dataset.triedFallback = 'true';
+          getMediaFromOfflineVault(undefined, cleanHint || url)
+            .then((rec) => {
+              if (!img || this.imageCache.get(url) !== img) return;
+              if (rec?.serverUrl && !rec.serverUrl.startsWith('blob:')) {
+                img.src = rec.serverUrl;
+                return;
+              }
+              if (rec?.blobUrl && img.src !== rec.blobUrl) {
+                img.src = rec.blobUrl;
+                return;
+              }
+              if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:')) {
+                const serverByName = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+                if (img.src !== serverByName) {
+                  img.src = serverByName;
+                  return;
+                }
+              }
+            })
+            .catch(() => {
+              if (
+                cleanHint &&
+                !cleanHint.startsWith('blob:') &&
+                !cleanHint.startsWith('data:') &&
+                img &&
+                this.imageCache.get(url) === img
+              ) {
+                img.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+              }
+            });
+          return;
+        }
+        // Retry cleanly while Studio upload finishes on server (HTTP 404 -> 200)
+        const retryBase =
+          cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:')
+            ? `/api/media/by-name/${encodeURIComponent(cleanHint)}`
+            : !resolvedInitialUrl.startsWith('blob:') && !resolvedInitialUrl.startsWith('data:')
+              ? resolvedInitialUrl
+              : '';
+        if (retryBase && retries < 24) {
+          img.dataset.imgRetryCount = String(retries + 1);
+          const delayMs = retries < 6 ? 350 : Math.min(2500, 600 + (retries - 6) * 250);
+          const cachedRef = img;
+          window.setTimeout(() => {
+            if (
+              this.imageCache.get(url) !== cachedRef ||
+              (cachedRef.complete && cachedRef.naturalWidth > 0)
+            ) {
               return;
             }
-            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:')) {
-              const serverByName = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
-              if (img && img.src !== serverByName) {
-                img.src = serverByName;
-              }
-            }
-          })
-          .catch(() => {
-            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:') && img) {
-              img.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
-            }
-          });
+            const sep = retryBase.includes('?') ? '&' : '?';
+            cachedRef.src = `${retryBase}${sep}_img_r=${Date.now()}`;
+          }, delayMs);
+        }
       };
       this.setLruCache(this.imageCache, url, img, 80);
     } else {
@@ -587,11 +656,21 @@ class VideoGeneratorService {
     let vid = this.logoVideoCache.get(url);
     if (!vid) {
       vid = document.createElement('video');
+      const isLocalOrSameOrigin =
+        url.startsWith('/') ||
+        url.startsWith('blob:') ||
+        url.startsWith('data:') ||
+        (typeof window !== 'undefined' && url.startsWith(window.location.origin));
+      if (isLocalOrSameOrigin) {
+        vid.crossOrigin = 'anonymous';
+      }
       vid.src = url;
       vid.muted = true;
       vid.loop = true;
       vid.playsInline = true;
       vid.autoplay = true;
+      vid.preload = 'auto';
+      attachBackgroundVideoElement(vid);
       vid.play().catch(() => {});
       this.setLruCache(this.logoVideoCache, url, vid, 16, (evicted) => {
         this.evictVideoElement(evicted);
@@ -599,6 +678,7 @@ class VideoGeneratorService {
     } else {
       this.logoVideoCache.delete(url);
       this.logoVideoCache.set(url, vid);
+      attachBackgroundVideoElement(vid);
       if (vid.paused && !vid.error) {
         vid.play().catch(() => {});
       }
@@ -619,59 +699,235 @@ class VideoGeneratorService {
     muted = true
   ): HTMLVideoElement | null {
     if (!url || typeof url !== 'string') return null;
+    const cleanHint = String(labelHint || '').trim();
+    const isOutputWin =
+      typeof window !== 'undefined' && window.location.search.includes('output=true');
+    const resolvedInitialUrl =
+      url.startsWith('blob:') && isOutputWin && cleanHint
+        ? `/api/media/by-name/${encodeURIComponent(cleanHint)}`
+        : url;
+
     let vid = this.cgVideoCache.get(url);
     if (!vid) {
       vid = document.createElement('video');
-      const isLocalOrSameOrigin =
-        url.startsWith('/') ||
-        url.startsWith('blob:') ||
-        url.startsWith('data:') ||
-        (typeof window !== 'undefined' && url.startsWith(window.location.origin));
-      if (isLocalOrSameOrigin) {
-        vid.crossOrigin = 'anonymous';
-      }
-      vid.src = url;
+      const applySrc = (targetSrc: string, forceTranscode = false) => {
+        if (!vid || !targetSrc) return;
+        let playSrc = targetSrc;
+        if (
+          forceTranscode ||
+          ((playSrc.startsWith('/uploads/') ||
+            playSrc.startsWith('/api/media/by-name/') ||
+            playSrc.startsWith('/api/media/local-file')) &&
+            !playSrc.includes('/api/media/vlc-stream') &&
+            !playSrc.includes('/api/media/hls-manifest') &&
+            !playSrc.includes('_vlc.mp4') &&
+            needsBackendTranscodeFallback(cleanHint || playSrc))
+        ) {
+          playSrc = buildTranscodePlayUrl(playSrc, undefined, false);
+        }
+        const isLocalOrSameOrigin =
+          playSrc.startsWith('/') ||
+          playSrc.startsWith('blob:') ||
+          playSrc.startsWith('data:') ||
+          (typeof window !== 'undefined' && playSrc.startsWith(window.location.origin));
+        if (isLocalOrSameOrigin) {
+          vid.crossOrigin = 'anonymous';
+        } else {
+          vid.removeAttribute('crossorigin');
+        }
+        vid.src = playSrc;
+        vid.load();
+        vid.play().catch(() => {});
+      };
+
       vid.muted = muted;
       vid.loop = true;
       vid.playsInline = true;
       vid.autoplay = true;
       vid.preload = 'auto';
-      vid.onerror = () => {
-        if (!vid || vid.dataset.triedFallback === 'true') return;
-        vid.dataset.triedFallback = 'true';
-        const cleanHint = String(labelHint || '').trim();
-        getMediaFromOfflineVault(undefined, cleanHint || url)
-          .then((rec) => {
-            if (rec?.blobUrl && vid && vid.src !== rec.blobUrl) {
-              vid.src = rec.blobUrl;
-              vid.play().catch(() => {});
-              return;
-            }
-            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:') && vid) {
-              vid.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
-              vid.play().catch(() => {});
-            }
-          })
-          .catch(() => {
-            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:') && vid) {
-              vid.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+      attachBackgroundVideoElement(vid);
+
+      const lowerUrl = resolvedInitialUrl.toLowerCase();
+      const isHlsUrl =
+        lowerUrl.includes('.m3u8') || lowerUrl.includes('/api/media/hls-manifest');
+      if (isHlsUrl && Hls.isSupported()) {
+        vid.crossOrigin = 'anonymous';
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          backBufferLength: 10,
+          maxBufferLength: 16,
+          maxMaxBufferLength: 24,
+        });
+        this.cgHlsInstances.set(vid, hls);
+        hls.loadSource(resolvedInitialUrl);
+        hls.attachMedia(vid);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          vid?.play().catch(() => {
+            if (vid) {
+              vid.muted = true;
               vid.play().catch(() => {});
             }
           });
-      };
-      vid.play().catch(() => {});
+        });
+      } else {
+        const tryVlcStreamFallback = () => {
+          if (!vid || vid.dataset.triedVlcStream === 'true') return false;
+          try {
+            const parsed = new URL(vid.src || resolvedInitialUrl, window.location.origin);
+            if (
+              parsed.pathname.startsWith('/uploads/') ||
+              parsed.pathname.startsWith('/api/media/by-name/') ||
+              parsed.pathname.startsWith('/api/media/local-file')
+            ) {
+              vid.dataset.triedVlcStream = 'true';
+              applySrc(parsed.pathname + parsed.search, true);
+              return true;
+            }
+          } catch {}
+          return false;
+        };
+
+        vid.onloadeddata = () => {
+          if (!vid) return;
+          if (vid.readyState >= 2 && (vid.videoWidth === 0 || vid.videoHeight === 0)) {
+            tryVlcStreamFallback();
+          } else if (vid.paused) {
+            vid.play().catch(() => {});
+          }
+        };
+
+        vid.oncanplay = () => {
+          if (!vid) return;
+          if (vid.readyState >= 2 && (vid.videoWidth === 0 || vid.videoHeight === 0)) {
+            tryVlcStreamFallback();
+          } else if (vid.paused) {
+            vid.play().catch(() => {});
+          }
+        };
+
+        vid.onerror = () => {
+          if (!vid) return;
+          const scheduleWaitRetry = () => {
+            if (!vid) return;
+            const retries = Number(vid.dataset.cgRetryCount || '0');
+            if (retries >= 30) return;
+            vid.dataset.cgRetryCount = String(retries + 1);
+            const fallbackBase =
+              !resolvedInitialUrl.startsWith('blob:') && !resolvedInitialUrl.startsWith('data:')
+                ? resolvedInitialUrl
+                : cleanHint
+                  ? `/api/media/by-name/${encodeURIComponent(cleanHint)}`
+                  : '';
+            if (!fallbackBase) return;
+            const delayMs = retries < 10 ? 380 : Math.min(2500, 650 + (retries - 10) * 250);
+            const expectedCacheRef = vid;
+            window.setTimeout(() => {
+              if (
+                this.cgVideoCache.get(url) !== expectedCacheRef ||
+                (expectedCacheRef.readyState >= 1 && expectedCacheRef.videoWidth > 0)
+              ) {
+                return;
+              }
+              delete expectedCacheRef.dataset.triedVlcStream;
+              const sep = fallbackBase.includes('?') ? '&' : '?';
+              applySrc(`${fallbackBase}${sep}_cg_r=${Date.now()}`);
+            }, delayMs);
+          };
+
+          if (vid.dataset.triedFallback !== 'true') {
+            vid.dataset.triedFallback = 'true';
+            getMediaFromOfflineVault(undefined, cleanHint || url)
+              .then((rec) => {
+                if (!vid) return;
+                if (rec?.serverUrl && !rec.serverUrl.startsWith('blob:')) {
+                  applySrc(rec.serverUrl);
+                  return;
+                }
+                if (rec?.blobUrl && vid.src !== rec.blobUrl) {
+                  applySrc(rec.blobUrl);
+                  return;
+                }
+                if (
+                  cleanHint &&
+                  !cleanHint.startsWith('blob:') &&
+                  !cleanHint.startsWith('data:')
+                ) {
+                  applySrc(`/api/media/by-name/${encodeURIComponent(cleanHint)}`);
+                  return;
+                }
+                scheduleWaitRetry();
+              })
+              .catch(() => {
+                if (
+                  cleanHint &&
+                  !cleanHint.startsWith('blob:') &&
+                  !cleanHint.startsWith('data:') &&
+                  vid
+                ) {
+                  applySrc(`/api/media/by-name/${encodeURIComponent(cleanHint)}`);
+                } else {
+                  scheduleWaitRetry();
+                }
+              });
+            return;
+          }
+
+          // Check whether server file is simply still uploading (404) before spawning VLC/FFmpeg transcode
+          try {
+            const parsed = new URL(vid.src || resolvedInitialUrl, window.location.origin);
+            if (
+              (parsed.pathname.startsWith('/uploads/') ||
+                parsed.pathname.startsWith('/api/media/by-name/') ||
+                parsed.pathname.startsWith('/api/media/local-file')) &&
+              vid.dataset.triedVlcStream !== 'true'
+            ) {
+              fetch(parsed.pathname + parsed.search, { method: 'HEAD' })
+                .then((headRes) => {
+                  if (!vid || this.cgVideoCache.get(url) !== vid) return;
+                  if (headRes.status === 404) {
+                    scheduleWaitRetry();
+                    return;
+                  }
+                  if (!tryVlcStreamFallback()) {
+                    scheduleWaitRetry();
+                  }
+                })
+                .catch(() => {
+                  if (!tryVlcStreamFallback()) {
+                    scheduleWaitRetry();
+                  }
+                });
+              return;
+            }
+          } catch {}
+
+          if (tryVlcStreamFallback()) {
+            return;
+          }
+          scheduleWaitRetry();
+        };
+
+        applySrc(resolvedInitialUrl);
+      }
       this.setLruCache(this.cgVideoCache, url, vid, 16, (evicted) => {
         this.evictVideoElement(evicted);
       });
     } else {
       this.cgVideoCache.delete(url);
       this.cgVideoCache.set(url, vid);
+      attachBackgroundVideoElement(vid);
       if (vid.muted !== muted) vid.muted = muted;
-      if (vid.paused && !vid.error) {
+      if (vid.ended) {
+        try {
+          vid.currentTime = 0;
+        } catch {}
+      }
+      if (vid.paused && !vid.error && vid.readyState >= 1) {
         vid.play().catch(() => {});
       }
     }
-    if (vid.readyState >= 1 && vid.videoWidth > 0) {
+    if (vid.readyState >= 1 && vid.videoWidth > 0 && vid.videoHeight > 0) {
       return vid;
     }
     return null;
@@ -805,6 +1061,7 @@ class VideoGeneratorService {
       isBroadcastOutput?: boolean;
       newsCardVideoElement?: HTMLVideoElement | null;
       liveCameraVideoElement?: HTMLVideoElement | null;
+      liveCameraCanvas?: HTMLCanvasElement | null;
     }
   ) {
     const ctx = canvas.getContext('2d');
@@ -1121,11 +1378,16 @@ class VideoGeneratorService {
       }
       const cardVideoEl =
         resolvedMedia.kind === 'camera'
-          ? options?.liveCameraVideoElement || videoElement
+          ? options?.liveCameraVideoElement !== undefined
+            ? options.liveCameraVideoElement
+            : videoElement
           : options?.newsCardVideoElement || videoElement;
       const cardCameraEl =
-        options?.liveCameraVideoElement ||
-        (resolvedMedia.kind === 'camera' ? videoElement : null);
+        options?.liveCameraVideoElement !== undefined
+          ? options.liveCameraVideoElement
+          : resolvedMedia.kind === 'camera'
+            ? videoElement
+            : null;
       const primaryImgUrl = resolvedMedia.serverUrl || resolvedMedia.url;
       const cardImgEl =
         resolvedMedia.kind === 'image' && primaryImgUrl
@@ -1157,13 +1419,27 @@ class VideoGeneratorService {
       const isLowRes =
         resolveEffectivePerformanceMode(channel.transmission?.engineSettings?.performanceMode) ===
         'low_resource';
+      const relayedCamCanvas =
+        options?.liveCameraCanvas &&
+        options.liveCameraCanvas.width > 0 &&
+        options.liveCameraCanvas.height > 0
+          ? options.liveCameraCanvas
+          : null;
+      const compositorCanvas = usesNewsChroma ? liveSceneCompositor.getLiveCanvas() : null;
+      const effectiveCamCanvas =
+        relayedCamCanvas && !(cardCameraEl && cardCameraEl.videoWidth > 0)
+          ? relayedCamCanvas
+          : compositorCanvas || relayedCamCanvas;
       renderNewsCardFrame(ctx, activeNewsCardObj, progX, progY, progW, progH, timestamp, {
         videoElement: cardVideoEl,
         cameraVideoElement: cardCameraEl,
-        cameraCanvas: usesNewsChroma ? liveSceneCompositor.getLiveCanvas() : null,
+        cameraCanvas: effectiveCamCanvas,
         imageElement: cardImgEl,
         secondaryImageElement: secondaryImgEl,
-        fallbackCanvas: usesNewsCamera ? getActiveFallbackCanvas() : null,
+        fallbackCanvas:
+          (usesNewsChroma ? effectiveCamCanvas : null) ||
+          relayedCamCanvas ||
+          (usesNewsCamera ? getActiveFallbackCanvas() : null),
         getImage: (u, hint) => this.getOrLoadImage(u, hint),
         getVideo: (u, hint) => this.getOrLoadCgVideo(u, hint, true),
         fallbackChannelLogoUrl: activeCgLogoUrl,
@@ -1186,7 +1462,13 @@ class VideoGeneratorService {
       if (!liveSceneCompositor.hasActiveLiveConfig() && channel.liveInput?.sceneConfig) {
         liveSceneCompositor.setConfig(channel.liveInput.sceneConfig);
       }
-      const liveCanvas = liveSceneCompositor.getLiveCanvas();
+      const relayedSceneCanvas =
+        options?.liveCameraCanvas &&
+        options.liveCameraCanvas.width > 0 &&
+        options.liveCameraCanvas.height > 0
+          ? options.liveCameraCanvas
+          : null;
+      const liveCanvas = relayedSceneCanvas || liveSceneCompositor.getLiveCanvas();
       if (liveCanvas && liveCanvas.width > 0 && liveCanvas.height > 0) {
         ctx.save();
         ctx.imageSmoothingEnabled = true;
@@ -1206,9 +1488,18 @@ class VideoGeneratorService {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
       const fallbackCanvas = getActiveFallbackCanvas();
+      const relayedCamCanvas =
+        options?.liveCameraCanvas &&
+        options.liveCameraCanvas.width > 0 &&
+        options.liveCameraCanvas.height > 0
+          ? options.liveCameraCanvas
+          : null;
       const camEl = options?.liveCameraVideoElement || videoElement;
       if (camEl && camEl.videoWidth > 0 && camEl.videoHeight > 0) {
         ctx.drawImage(camEl, progX, progY, progW, progH);
+        hasRenderedVideo = true;
+      } else if (relayedCamCanvas) {
+        ctx.drawImage(relayedCamCanvas, progX, progY, progW, progH);
         hasRenderedVideo = true;
       } else if (fallbackCanvas && fallbackCanvas.width > 0 && fallbackCanvas.height > 0) {
         ctx.drawImage(fallbackCanvas, progX, progY, progW, progH);

@@ -71,7 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [realCpuPercent, setRealCpuPercent] = useState<number>(12);
   const [realRamPercent, setRealRamPercent] = useState<number | null>(null);
-  const [softwareVersion, setSoftwareVersion] = useState<string>('v5.0 MSO PRO');
+  const [softwareVersion, setSoftwareVersion] = useState<string>('Ashoka Playout');
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [resetSuccessToast, setResetSuccessToast] = useState(false);
@@ -260,14 +260,16 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header className="w-full bg-[#060a14] border-b border-[#1b253b] px-3 py-1 flex items-center justify-between gap-2 select-none shrink-0 whitespace-nowrap overflow-x-auto shadow-xl">
-        {/* Zone 1: Ashoka Broadcast Studio Title in Clean Single Line (Top Logo Removed) */}
+        {/* Zone 1: Ashoka Playout Icon + Title */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           <div className="flex items-center gap-1.5 font-mono">
+            <img
+              src="/assets/ashoka-icon.svg"
+              alt="Ashoka Playout"
+              className="w-5 h-5 rounded shrink-0 border border-white/30"
+            />
             <span className="text-xs font-black text-amber-400 tracking-wider uppercase font-mono">
-              ASHOKA MSO PLAYLIST
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-mono text-[9px] font-black tracking-wider uppercase">
-              5.0 PRO
+              ASHOKA PLAYOUT
             </span>
           </div>
 
@@ -550,7 +552,7 @@ export const Header: React.FC<HeaderProps> = ({
                     Exit Playout Studio
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Ashoka Cable TV Broadcast System 5.0 PRO
+                    Ashoka Playout — Ashoka Media Tech
                   </p>
                 </div>
               </div>

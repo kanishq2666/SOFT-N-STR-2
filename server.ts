@@ -697,7 +697,7 @@ function loadPersistedState(): any {
     }
   } catch {}
   return {
-    appName: 'ASHOKA MSO PLAYLIST',
+    appName: 'ASHOKA PLAYOUT',
     updatedAt: new Date().toISOString(),
     everyNMinEnabled: false,
     everyNMinInterval: 15,
@@ -852,14 +852,14 @@ app.get(['/api/health', '/api/system/stats'], (_req: Request, res: Response) => 
 
   res.json({
     status: 'ok',
-    version: 'NEW VERSION 2026.10 PRO',
+    version: 'Ashoka Playout',
     serverTimeIso: new Date().toISOString(),
     cpuPercent: currentRealCpuPercent,
     cpuCores: os.cpus().length,
     ramPercent,
     usedRamGb: Number((usedMem / (1024 * 1024 * 1024)).toFixed(1)),
     totalRamGb: Number((totalMem / (1024 * 1024 * 1024)).toFixed(1)),
-    app: 'ASHOKA MSO PLAYLIST - Single-Channel Playout Automation Studio',
+    app: 'Ashoka Playout - Single-Channel Playout Automation Studio',
     channels: 1,
     uptime: process.uptime(),
     licenseStatus: licenseEval,
@@ -1249,7 +1249,7 @@ app.post(['/api/playout/state', '/api/playout/save'], (req: Request, res: Respon
     const evaluated = evaluateLicenseStatus(nextLicenseRecord);
 
     syncedPlayoutState = {
-      appName: 'ASHOKA CABLE TV PLAYOUT',
+      appName: 'ASHOKA PLAYOUT',
       updatedAt: new Date().toISOString(),
       updatedAtMs: typeof req.body.updatedAtMs === 'number' ? req.body.updatedAtMs : Date.now(),
       everyNMinAds: Array.isArray(req.body.everyNMinAds)
@@ -1296,8 +1296,9 @@ let displayOutputStatus: { open: boolean; updatedAtMs: number } = {
   open: false,
   updatedAtMs: 0,
 };
-let relayedCameraFrame: { dataUrl: string; updatedAtMs: number; seq: number } = {
+let relayedCameraFrame: { dataUrl: string; sourceType: string; updatedAtMs: number; seq: number } = {
   dataUrl: '',
+  sourceType: 'camera',
   updatedAtMs: 0,
   seq: 0,
 };
@@ -1319,19 +1320,25 @@ app.get('/api/display/status', (_req: Request, res: Response) => {
 app.post('/api/display/camera-frame', (req: Request, res: Response) => {
   try {
     if (req.body?.active === false) {
-      relayedCameraFrame = { dataUrl: '', updatedAtMs: 0, seq: relayedCameraFrame.seq };
+      relayedCameraFrame = {
+        dataUrl: '',
+        sourceType: relayedCameraFrame.sourceType,
+        updatedAtMs: 0,
+        seq: relayedCameraFrame.seq,
+      };
       res.json({ ok: true, active: false });
       return;
     }
     const raw = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
     const isAllowedImg =
       raw.startsWith('data:image/jpeg;base64,') || raw.startsWith('data:image/webp;base64,');
-    if (!isAllowedImg || raw.length > 750_000) {
+    if (!isAllowedImg || raw.length > 1_500_000) {
       res.json({ ok: false });
       return;
     }
+    const sourceType = req.body?.sourceType === 'scene' ? 'scene' : 'camera';
     const nextSeq = relayedCameraFrame.seq + 1;
-    relayedCameraFrame = { dataUrl: raw, updatedAtMs: Date.now(), seq: nextSeq };
+    relayedCameraFrame = { dataUrl: raw, sourceType, updatedAtMs: Date.now(), seq: nextSeq };
     res.json({ ok: true, seq: nextSeq });
   } catch {
     res.json({ ok: false });
@@ -1347,13 +1354,19 @@ app.get('/api/display/camera-frame', (req: Request, res: Response) => {
   }
   const sinceSeq = Number(req.query.sinceSeq || 0) || 0;
   if (sinceSeq > 0 && sinceSeq === relayedCameraFrame.seq) {
-    res.json({ active: true, unchanged: true, seq: relayedCameraFrame.seq });
+    res.json({
+      active: true,
+      unchanged: true,
+      seq: relayedCameraFrame.seq,
+      sourceType: relayedCameraFrame.sourceType,
+    });
     return;
   }
   res.json({
     active: true,
     seq: relayedCameraFrame.seq,
     updatedAtMs: relayedCameraFrame.updatedAtMs,
+    sourceType: relayedCameraFrame.sourceType,
     dataUrl: relayedCameraFrame.dataUrl,
   });
 });
@@ -1888,7 +1901,7 @@ app.post('/api/playout/reset', (req: Request, res: Response) => {
   const evaluated = evaluateLicenseStatus(existingLicense);
   const resetChannels = Array.isArray(req.body?.channels) ? req.body.channels.slice(0, 1) : [];
   syncedPlayoutState = {
-    appName: 'ASHOKA MSO PLAYLIST',
+    appName: 'ASHOKA PLAYOUT',
     updatedAt: new Date().toISOString(),
     everyNMinAds: [],
     everyNMinEnabled: false,
@@ -3346,6 +3359,8 @@ app.get(
     '/ashokacabletvplayout.settop.exe',
     '/download/Setup.exe',
     '/api/download/Setup.exe',
+    '/api/download/AshokaPlayout_Setup.exe',
+    '/api/download/AshokaPlayout.exe',
     '/api/download/Ashoka_MSO_Playlist_Setup.exe',
     '/api/download/Ashoka_MSO_Playlist.exe',
   ],

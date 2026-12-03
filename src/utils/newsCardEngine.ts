@@ -2699,6 +2699,19 @@ function wrapTextLines(
   return lines.length > 0 ? lines : ['BREAKING NEWS'];
 }
 
+function isHexColorDark(hex?: string): boolean {
+  if (!hex || typeof hex !== 'string' || !hex.startsWith('#')) return false;
+  const clean = hex.slice(1);
+  if (clean.length !== 3 && clean.length !== 6) return false;
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum < 0.28;
+}
+
 function drawAnimatedMultilineText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -2712,7 +2725,9 @@ function drawAnimatedMultilineText(
   slideElapsedMs: number,
   options?: {
     textColor?: string;
+    textColor2?: string;
     strokeColor?: string;
+    shadowColor?: string;
     fontSizeOverride?: number;
     alignOverride?: 'center' | 'left' | 'right';
     ignoreVerticalPadding?: boolean;
@@ -2784,16 +2799,29 @@ function drawAnimatedMultilineText(
         ? boxX + boxW - padX
         : boxX + boxW / 2;
 
-  const textColor = options?.textColor || cg.cardTextColor || '#09090b';
+  const isTransparentMode = Boolean(cg.transparentCardBox) || cg.showCardBgBox === false;
+  const textColor = options?.textColor || cg.cardTextColor || '#ffffff';
+  const textColor2 =
+    options?.textColor2 !== undefined ? options.textColor2 : cg.cardTextColor2;
   const userStrokeW = Number(cg.textStrokeWidth ?? 0);
+  const autoTransparentStroke =
+    isTransparentMode && userStrokeW <= 0 && !options?.strokeColor
+      ? isHexColorDark(textColor)
+        ? 'rgba(255,255,255,0.92)'
+        : 'rgba(0,0,0,0.88)'
+      : undefined;
   const strokeColor =
     userStrokeW > 0
       ? cg.textStrokeColor || '#000000'
-      : options?.strokeColor;
+      : options?.strokeColor || autoTransparentStroke;
   const strokePx =
     userStrokeW > 0
       ? Math.max(1.5, Math.round(userStrokeW * 1.5 * scale))
       : Math.max(2, Math.round(5 * scale));
+  const shadowColor =
+    options?.shadowColor ||
+    cg.textShadowColor ||
+    (isTransparentMode ? 'rgba(0,0,0,0.88)' : '');
 
   // Apply container-level entrance transforms for card/block text effects
   const centerX = boxX + boxW / 2;
@@ -2888,6 +2916,13 @@ function drawAnimatedMultilineText(
     ctx.save();
     ctx.globalAlpha *= lineAlpha;
 
+    if (shadowColor && shadowColor !== 'transparent') {
+      ctx.shadowColor = shadowColor;
+      ctx.shadowBlur = Math.max(4, 12 * scale);
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = Math.max(2, 3 * scale);
+    }
+
     if (strokeColor) {
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = strokePx;
@@ -2895,8 +2930,17 @@ function drawAnimatedMultilineText(
       ctx.strokeText(drawStr, px, py, availW);
     }
 
-    ctx.fillStyle = textColor;
+    if (textColor2 && textColor2 !== textColor) {
+      const tg = ctx.createLinearGradient(0, py - fontPx * 0.52, 0, py + fontPx * 0.52);
+      tg.addColorStop(0, textColor);
+      tg.addColorStop(1, textColor2);
+      ctx.fillStyle = tg;
+    } else {
+      ctx.fillStyle = textColor;
+    }
     ctx.fillText(drawStr, px, py, availW);
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
 
     // Metallic glitter light sweep over text for glitter_shine & flash_pulse
     if (effect === 'glitter_shine' || effect === 'flash_pulse') {
@@ -3160,6 +3204,15 @@ function drawVideoOrMediaIntoRect(
   }
 
   if (
+    resolved.kind === 'camera' &&
+    card.cameraUseChromaScene &&
+    fallbackCanvas &&
+    fallbackCanvas.width > 0 &&
+    fallbackCanvas.height > 0
+  ) {
+    drawFittedMedia(ctx, fallbackCanvas, fallbackCanvas.width, fallbackCanvas.height, x, y, w, h, fitMode);
+    drew = true;
+  } else if (
     (resolved.kind === 'video' || resolved.kind === 'hls' || resolved.kind === 'camera') &&
     videoEl &&
     videoEl.videoWidth > 0 &&
@@ -3327,7 +3380,7 @@ function drawDualVisualColumn(
   cameraCanvas?: HTMLCanvasElement | null
 ) {
   const resolved = resolveActiveNewsCardMedia(card);
-  const effectiveCamCanvas = card.cameraUseChromaScene ? (cameraCanvas || fallbackCanvas) : null;
+  const effectiveCamCanvas = cameraCanvas || fallbackCanvas;
   if (resolved.kind === 'camera' && effectiveCamCanvas) {
     drawCameraSlotIntoRect(
       ctx,
@@ -3367,7 +3420,7 @@ function drawDualVisualColumn(
       0,
       card.cg?.mediaFitMode || 'fill',
       cameraVideoEl,
-      card.cameraUseChromaScene ? (cameraCanvas || fallbackCanvas) : null,
+      effectiveCamCanvas,
       fallbackCanvas,
       'LIVE CAM'
     );
@@ -3775,6 +3828,8 @@ export function renderNewsCardFrame(
   const effectiveCameraCanvas =
     options.cameraCanvas ||
     (resolvedMedia.kind === 'camera' ? options.fallbackCanvas : null);
+  const mediaFallbackCanvas = effectiveCameraCanvas || options.fallbackCanvas;
+  const showPlateBg = cg.showCardBgBox !== false && !cg.transparentCardBox;
 
   ctx.save();
   ctx.beginPath();
@@ -3866,65 +3921,67 @@ export function renderNewsCardFrame(
     const cardH = Math.max(200, vy + vh - tickerH - cardY - Math.round(44 * scale));
     const rad = Math.round((cg.cardRadius || 12) * scale);
 
-    ctx.save();
-    if (cg.cardShadow !== false) {
-      ctx.shadowColor = 'rgba(0,0,0,0.68)';
-      ctx.shadowBlur = 36 * scale;
-      ctx.shadowOffsetY = 14 * scale;
-    }
-    // Deep glossy metallic crimson plate
-    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, rad);
-    const plateGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-    plateGrad.addColorStop(0, '#b91c1c');
-    plateGrad.addColorStop(0.45, cg.cardBgColor || '#8c0712');
-    plateGrad.addColorStop(1, '#4a0309');
-    ctx.fillStyle = plateGrad;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-
-    // Upper studio specular highlight band
-    ctx.save();
-    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, rad);
-    ctx.clip();
-    const gloss = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH * 0.45);
-    gloss.addColorStop(0, 'rgba(255,255,255,0.22)');
-    gloss.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = gloss;
-    ctx.fillRect(cardX, cardY, cardW, cardH * 0.45);
-    ctx.restore();
-
-    // Outer luminous crimson/silver bevel border + inner fine gold hairline
-    drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, rad);
-    ctx.strokeStyle = cg.cardBorderColor || '#fb7185';
-    ctx.lineWidth = Math.max(3, 6 * scale);
-    ctx.stroke();
-
-    const inset = Math.round(14 * scale);
-    drawRoundedRectPath(ctx, cardX + inset, cardY + inset, cardW - inset * 2, cardH - inset * 2, Math.max(4, rad - inset / 2));
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.lineWidth = Math.max(1, 2 * scale);
-    ctx.stroke();
-
-    // Four broadcast corner metallic rivets
-    const rivetOff = Math.round(28 * scale);
-    const rivetR = Math.max(3, 7 * scale);
-    const rivets: Array<[number, number]> = [
-      [cardX + rivetOff, cardY + rivetOff],
-      [cardX + cardW - rivetOff, cardY + rivetOff],
-      [cardX + rivetOff, cardY + cardH - rivetOff],
-      [cardX + cardW - rivetOff, cardY + cardH - rivetOff],
-    ];
-    for (const [rx, ry] of rivets) {
-      const rg = ctx.createRadialGradient(rx - rivetR * 0.3, ry - rivetR * 0.3, 1, rx, ry, rivetR);
-      rg.addColorStop(0, '#ffffff');
-      rg.addColorStop(0.6, '#cbd5e1');
-      rg.addColorStop(1, '#334155');
-      ctx.fillStyle = rg;
-      ctx.beginPath();
-      ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
+    if (showPlateBg) {
+      ctx.save();
+      if (cg.cardShadow !== false) {
+        ctx.shadowColor = 'rgba(0,0,0,0.68)';
+        ctx.shadowBlur = 36 * scale;
+        ctx.shadowOffsetY = 14 * scale;
+      }
+      // Deep glossy metallic crimson plate
+      drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, rad);
+      const plateGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
+      plateGrad.addColorStop(0, cg.cardBgColor || '#b91c1c');
+      plateGrad.addColorStop(0.45, cg.cardBgColor || '#8c0712');
+      plateGrad.addColorStop(1, cg.cardBgColor2 || '#4a0309');
+      ctx.fillStyle = plateGrad;
       ctx.fill();
+      ctx.shadowColor = 'transparent';
+
+      // Upper studio specular highlight band
+      ctx.save();
+      drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, rad);
+      ctx.clip();
+      const gloss = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH * 0.45);
+      gloss.addColorStop(0, 'rgba(255,255,255,0.22)');
+      gloss.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = gloss;
+      ctx.fillRect(cardX, cardY, cardW, cardH * 0.45);
+      ctx.restore();
+
+      // Outer luminous crimson/silver bevel border + inner fine gold hairline
+      drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, rad);
+      ctx.strokeStyle = cg.cardBorderColor || '#fb7185';
+      ctx.lineWidth = Math.max(3, 6 * scale);
+      ctx.stroke();
+
+      const inset = Math.round(14 * scale);
+      drawRoundedRectPath(ctx, cardX + inset, cardY + inset, cardW - inset * 2, cardH - inset * 2, Math.max(4, rad - inset / 2));
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = Math.max(1, 2 * scale);
+      ctx.stroke();
+
+      // Four broadcast corner metallic rivets
+      const rivetOff = Math.round(28 * scale);
+      const rivetR = Math.max(3, 7 * scale);
+      const rivets: Array<[number, number]> = [
+        [cardX + rivetOff, cardY + rivetOff],
+        [cardX + cardW - rivetOff, cardY + rivetOff],
+        [cardX + rivetOff, cardY + cardH - rivetOff],
+        [cardX + cardW - rivetOff, cardY + cardH - rivetOff],
+      ];
+      for (const [rx, ry] of rivets) {
+        const rg = ctx.createRadialGradient(rx - rivetR * 0.3, ry - rivetR * 0.3, 1, rx, ry, rivetR);
+        rg.addColorStop(0, '#ffffff');
+        rg.addColorStop(0.6, '#cbd5e1');
+        rg.addColorStop(1, '#334155');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     drawAnimatedMultilineText(
       ctx,
@@ -4061,36 +4118,38 @@ export function renderNewsCardFrame(
     const radius = Math.round((cg.cardRadius || 14) * scale);
 
     // Left Sleek Obsidian/Navy Breaking Panel with Gold & Crimson Trim
-    ctx.save();
-    if (cg.cardShadow !== false) {
-      ctx.shadowColor = 'rgba(0,0,0,0.58)';
-      ctx.shadowBlur = 32 * scale;
-      ctx.shadowOffsetY = 12 * scale;
+    if (showPlateBg) {
+      ctx.save();
+      if (cg.cardShadow !== false) {
+        ctx.shadowColor = 'rgba(0,0,0,0.58)';
+        ctx.shadowBlur = 32 * scale;
+        ctx.shadowOffsetY = 12 * scale;
+      }
+      drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
+      const leftGrad = ctx.createLinearGradient(leftX, topY, leftX, topY + contentH);
+      leftGrad.addColorStop(0, cg.cardBgColor || '#16203a');
+      leftGrad.addColorStop(0.55, cg.cardBgColor || '#0c1324');
+      leftGrad.addColorStop(1, cg.cardBgColor2 || '#070b14');
+      ctx.fillStyle = leftGrad;
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+
+      // Top crimson accent bar inside left card
+      ctx.save();
+      drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
+      ctx.clip();
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(leftX, topY, leftW, Math.round(14 * scale));
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(leftX, topY + Math.round(14 * scale), leftW, Math.max(2, 4 * scale));
+      ctx.restore();
+
+      drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
+      ctx.strokeStyle = cg.cardBorderColor || '#f59e0b';
+      ctx.lineWidth = Math.max(2, 4 * scale);
+      ctx.stroke();
+      ctx.restore();
     }
-    drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
-    const leftGrad = ctx.createLinearGradient(leftX, topY, leftX, topY + contentH);
-    leftGrad.addColorStop(0, '#16203a');
-    leftGrad.addColorStop(0.55, cg.cardBgColor || '#0c1324');
-    leftGrad.addColorStop(1, '#070b14');
-    ctx.fillStyle = leftGrad;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-
-    // Top crimson accent bar inside left card
-    ctx.save();
-    drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
-    ctx.clip();
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(leftX, topY, leftW, Math.round(14 * scale));
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(leftX, topY + Math.round(14 * scale), leftW, Math.max(2, 4 * scale));
-    ctx.restore();
-
-    drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
-    ctx.strokeStyle = cg.cardBorderColor || '#f59e0b';
-    ctx.lineWidth = Math.max(2, 4 * scale);
-    ctx.stroke();
-    ctx.restore();
 
     drawAnimatedMultilineText(
       ctx,
@@ -4116,7 +4175,7 @@ export function renderNewsCardFrame(
       radius,
       options.videoElement,
       primaryImg,
-      options.fallbackCanvas
+      mediaFallbackCanvas
     );
 
     ctx.save();
@@ -4135,7 +4194,7 @@ export function renderNewsCardFrame(
   // TEMPLATE 3: NEWS HEADLINES + DUAL BARS (Salem Pin + LIVE Bug)
   // =========================================================================
   if (tpl === 'news_headline') {
-    drawVideoOrMediaIntoRect(ctx, card, vx, vy, vw, vh, 0, options.videoElement, primaryImg, options.fallbackCanvas);
+    drawVideoOrMediaIntoRect(ctx, card, vx, vy, vw, vh, 0, options.videoElement, primaryImg, mediaFallbackCanvas);
 
     const bandY = vy + Math.round(32 * scale);
     const bandH = Math.round(92 * scale);
@@ -4261,15 +4320,24 @@ export function renderNewsCardFrame(
     );
 
     const cardAreaH = bodyH - footerStripH;
-    ctx.save();
-    ctx.fillStyle = cg.cardBgColor || '#ffffff';
-    ctx.fillRect(rightX, bodyY, rightW, cardAreaH);
-    const wg = ctx.createLinearGradient(rightX, bodyY, rightX + rightW, bodyY + cardAreaH);
-    wg.addColorStop(0, 'rgba(255,255,255,0.16)');
-    wg.addColorStop(1, 'rgba(0,0,0,0.08)');
-    ctx.fillStyle = wg;
-    ctx.fillRect(rightX, bodyY, rightW, cardAreaH);
-    ctx.restore();
+    if (showPlateBg) {
+      ctx.save();
+      if (cg.cardBgColor2) {
+        const bgGrad = ctx.createLinearGradient(rightX, bodyY, rightX, bodyY + cardAreaH);
+        bgGrad.addColorStop(0, cg.cardBgColor || '#ffffff');
+        bgGrad.addColorStop(1, cg.cardBgColor2);
+        ctx.fillStyle = bgGrad;
+      } else {
+        ctx.fillStyle = cg.cardBgColor || '#ffffff';
+      }
+      ctx.fillRect(rightX, bodyY, rightW, cardAreaH);
+      const wg = ctx.createLinearGradient(rightX, bodyY, rightX + rightW, bodyY + cardAreaH);
+      wg.addColorStop(0, 'rgba(255,255,255,0.16)');
+      wg.addColorStop(1, 'rgba(0,0,0,0.08)');
+      ctx.fillStyle = wg;
+      ctx.fillRect(rightX, bodyY, rightW, cardAreaH);
+      ctx.restore();
+    }
 
     drawAnimatedMultilineText(
       ctx,
@@ -4416,27 +4484,36 @@ export function renderNewsCardFrame(
     const boxW = rightW - pad * 2;
     const boxH = Math.max(120, bodyH - pad * 2 - Math.round(28 * scale));
 
-    ctx.save();
-    ctx.fillStyle = cg.cardBgColor || '#0a0a0d';
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    const rg = ctx.createRadialGradient(
-      boxX + boxW * 0.5,
-      boxY + boxH * 0.5,
-      boxW * 0.1,
-      boxX + boxW * 0.5,
-      boxY + boxH * 0.5,
-      boxW * 0.75
-    );
-    rg.addColorStop(0, 'rgba(255,255,255,0.06)');
-    rg.addColorStop(1, 'rgba(0,0,0,0.45)');
-    ctx.fillStyle = rg;
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.shadowColor = cg.cardBorderColor || '#facc15';
-    ctx.shadowBlur = 14 * scale;
-    ctx.strokeStyle = cg.cardBorderColor || '#facc15';
-    ctx.lineWidth = Math.max(2, 4 * scale);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-    ctx.restore();
+    if (showPlateBg) {
+      ctx.save();
+      if (cg.cardBgColor2) {
+        const bgGrad = ctx.createLinearGradient(boxX, boxY, boxX, boxY + boxH);
+        bgGrad.addColorStop(0, cg.cardBgColor || '#0a0a0d');
+        bgGrad.addColorStop(1, cg.cardBgColor2);
+        ctx.fillStyle = bgGrad;
+      } else {
+        ctx.fillStyle = cg.cardBgColor || '#0a0a0d';
+      }
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      const rg = ctx.createRadialGradient(
+        boxX + boxW * 0.5,
+        boxY + boxH * 0.5,
+        boxW * 0.1,
+        boxX + boxW * 0.5,
+        boxY + boxH * 0.5,
+        boxW * 0.75
+      );
+      rg.addColorStop(0, 'rgba(255,255,255,0.06)');
+      rg.addColorStop(1, 'rgba(0,0,0,0.45)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.shadowColor = cg.cardBorderColor || '#facc15';
+      ctx.shadowBlur = 14 * scale;
+      ctx.strokeStyle = cg.cardBorderColor || '#facc15';
+      ctx.lineWidth = Math.max(2, 4 * scale);
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      ctx.restore();
+    }
 
     drawAnimatedMultilineText(
       ctx,
@@ -4546,7 +4623,7 @@ export function renderNewsCardFrame(
       rad,
       options.videoElement,
       primaryImg,
-      options.fallbackCanvas
+      mediaFallbackCanvas
     );
     ctx.save();
     drawRoundedRectPath(ctx, leftX, stageTop, leftW, mediaH, rad);
@@ -4580,14 +4657,23 @@ export function renderNewsCardFrame(
     if (captionH > 0) {
       const capY = stageTop + mediaH + Math.round(14 * scale);
       const capH = captionH - Math.round(24 * scale);
-      ctx.save();
-      drawRoundedRectPath(ctx, leftX, capY, vw - padX * 2, capH, Math.round(10 * scale));
-      ctx.fillStyle = cg.cardBgColor || '#090b10';
-      ctx.fill();
-      ctx.strokeStyle = cg.cardBorderColor || '#facc15';
-      ctx.lineWidth = Math.max(1.5, 3 * scale);
-      ctx.stroke();
-      ctx.restore();
+      if (showPlateBg) {
+        ctx.save();
+        drawRoundedRectPath(ctx, leftX, capY, vw - padX * 2, capH, Math.round(10 * scale));
+        if (cg.cardBgColor2) {
+          const capGrad = ctx.createLinearGradient(leftX, capY, leftX, capY + capH);
+          capGrad.addColorStop(0, cg.cardBgColor || '#090b10');
+          capGrad.addColorStop(1, cg.cardBgColor2);
+          ctx.fillStyle = capGrad;
+        } else {
+          ctx.fillStyle = cg.cardBgColor || '#090b10';
+        }
+        ctx.fill();
+        ctx.strokeStyle = cg.cardBorderColor || '#facc15';
+        ctx.lineWidth = Math.max(1.5, 3 * scale);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       drawAnimatedMultilineText(
         ctx,
@@ -4711,7 +4797,7 @@ export function renderNewsCardFrame(
       rad,
       options.videoElement,
       primaryImg,
-      options.fallbackCanvas
+      mediaFallbackCanvas
     );
     ctx.save();
     drawRoundedRectPath(ctx, rightX, stageTop, rightW, videoBoxH, rad);
@@ -4723,31 +4809,40 @@ export function renderNewsCardFrame(
     // Right Column Bottom: Animated Flash + Headline Box
     const pulse = 0.85 + 0.15 * Math.sin((timestamp / 1000) * 5.5);
     const tagH = Math.round(46 * scale);
-    ctx.save();
-    drawRoundedRectPath(ctx, rightX, flashBoxY, rightW, flashBoxH, rad);
-    ctx.fillStyle = cg.cardBgColor || '#0b0c12';
-    ctx.fill();
-    ctx.strokeStyle = cg.cardBorderColor || '#ef4444';
-    ctx.lineWidth = Math.max(2, 3.5 * scale);
-    ctx.stroke();
+    if (showPlateBg) {
+      ctx.save();
+      drawRoundedRectPath(ctx, rightX, flashBoxY, rightW, flashBoxH, rad);
+      if (cg.cardBgColor2) {
+        const fbGrad = ctx.createLinearGradient(rightX, flashBoxY, rightX, flashBoxY + flashBoxH);
+        fbGrad.addColorStop(0, cg.cardBgColor || '#0b0c12');
+        fbGrad.addColorStop(1, cg.cardBgColor2);
+        ctx.fillStyle = fbGrad;
+      } else {
+        ctx.fillStyle = cg.cardBgColor || '#0b0c12';
+      }
+      ctx.fill();
+      ctx.strokeStyle = cg.cardBorderColor || '#ef4444';
+      ctx.lineWidth = Math.max(2, 3.5 * scale);
+      ctx.stroke();
 
-    // Top Animated Flash Strip
-    ctx.fillStyle = cg.flashBoxBg || '#facc15';
-    ctx.globalAlpha = pulse;
-    drawRoundedRectPath(ctx, rightX + 8 * scale, flashBoxY + 8 * scale, rightW - 16 * scale, tagH, 8 * scale);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = cg.flashBoxColor || '#09090b';
-    ctx.font = `900 ${Math.max(14, Math.round(24 * scale))}px "Montserrat", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      `⚡ ${(cg.flashBoxText || 'BREAKING FLASH').toUpperCase()}`,
-      rightX + rightW / 2,
-      flashBoxY + 8 * scale + tagH / 2 + 1,
-      rightW - 32 * scale
-    );
-    ctx.restore();
+      // Top Animated Flash Strip
+      ctx.fillStyle = cg.flashBoxBg || '#facc15';
+      ctx.globalAlpha = pulse;
+      drawRoundedRectPath(ctx, rightX + 8 * scale, flashBoxY + 8 * scale, rightW - 16 * scale, tagH, 8 * scale);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = cg.flashBoxColor || '#09090b';
+      ctx.font = `900 ${Math.max(14, Math.round(24 * scale))}px "Montserrat", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(
+        `⚡ ${(cg.flashBoxText || 'BREAKING FLASH').toUpperCase()}`,
+        rightX + rightW / 2,
+        flashBoxY + 8 * scale + tagH / 2 + 1,
+        rightW - 32 * scale
+      );
+      ctx.restore();
+    }
 
     drawAnimatedMultilineText(
       ctx,
@@ -4892,48 +4987,54 @@ export function renderNewsCardFrame(
         );
       } else if (layer.type === 'shape' || layer.type === 'flash_box') {
         const isFlash = layer.type === 'flash_box';
-        if (layer.shadowEnabled) {
-          ctx.shadowColor = layer.shadowColor || 'rgba(0,0,0,0.65)';
-          ctx.shadowBlur = 18 * scale;
-          ctx.shadowOffsetY = 6 * scale;
-        }
-        const gFill = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
-        gFill.addColorStop(0, layer.fillColor || (isFlash ? '#facc15' : '#111827'));
-        gFill.addColorStop(1, layer.fillColor2 || layer.fillColor || (isFlash ? '#eab308' : '#1f2937'));
-        ctx.fillStyle = gFill;
+        const layerTransparent =
+          layer.showBgBox === false ||
+          Boolean(layer.transparentTextOnly) ||
+          (isFlash && layer.showBgBox === undefined && !showPlateBg);
+        if (!layerTransparent) {
+          if (layer.shadowEnabled) {
+            ctx.shadowColor = layer.shadowColor || 'rgba(0,0,0,0.65)';
+            ctx.shadowBlur = 18 * scale;
+            ctx.shadowOffsetY = 6 * scale;
+          }
+          const gFill = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+          gFill.addColorStop(0, layer.fillColor || (isFlash ? '#facc15' : '#111827'));
+          gFill.addColorStop(1, layer.fillColor2 || layer.fillColor || (isFlash ? '#eab308' : '#1f2937'));
+          ctx.fillStyle = gFill;
 
-        if (layer.shapeKind === 'circle') {
-          ctx.beginPath();
-          ctx.ellipse(lx + lw / 2, ly + lh / 2, lw / 2, lh / 2, 0, 0, Math.PI * 2);
-          ctx.fill();
-          if ((layer.borderWidth || 0) > 0) {
-            ctx.strokeStyle = layer.borderColor || '#ffffff';
-            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
-            ctx.stroke();
-          }
-        } else if (layer.shapeKind === 'chevron') {
-          const sk = Math.min(lw * 0.22, 34 * scale);
-          ctx.beginPath();
-          ctx.moveTo(lx, ly);
-          ctx.lineTo(lx + lw - sk, ly);
-          ctx.lineTo(lx + lw, ly + lh / 2);
-          ctx.lineTo(lx + lw - sk, ly + lh);
-          ctx.lineTo(lx, ly + lh);
-          ctx.lineTo(lx + sk * 0.5, ly + lh / 2);
-          ctx.closePath();
-          ctx.fill();
-          if ((layer.borderWidth || 0) > 0) {
-            ctx.strokeStyle = layer.borderColor || '#ffffff';
-            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
-            ctx.stroke();
-          }
-        } else {
-          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
-          ctx.fill();
-          if ((layer.borderWidth || 0) > 0) {
-            ctx.strokeStyle = layer.borderColor || '#facc15';
-            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
-            ctx.stroke();
+          if (layer.shapeKind === 'circle') {
+            ctx.beginPath();
+            ctx.ellipse(lx + lw / 2, ly + lh / 2, lw / 2, lh / 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            if ((layer.borderWidth || 0) > 0) {
+              ctx.strokeStyle = layer.borderColor || '#ffffff';
+              ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+              ctx.stroke();
+            }
+          } else if (layer.shapeKind === 'chevron') {
+            const sk = Math.min(lw * 0.22, 34 * scale);
+            ctx.beginPath();
+            ctx.moveTo(lx, ly);
+            ctx.lineTo(lx + lw - sk, ly);
+            ctx.lineTo(lx + lw, ly + lh / 2);
+            ctx.lineTo(lx + lw - sk, ly + lh);
+            ctx.lineTo(lx, ly + lh);
+            ctx.lineTo(lx + sk * 0.5, ly + lh / 2);
+            ctx.closePath();
+            ctx.fill();
+            if ((layer.borderWidth || 0) > 0) {
+              ctx.strokeStyle = layer.borderColor || '#ffffff';
+              ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+              ctx.stroke();
+            }
+          } else {
+            drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+            ctx.fill();
+            if ((layer.borderWidth || 0) > 0) {
+              ctx.strokeStyle = layer.borderColor || '#facc15';
+              ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+              ctx.stroke();
+            }
           }
         }
 
@@ -4950,19 +5051,26 @@ export function renderNewsCardFrame(
               fontBold: layer.fontBold !== false,
               fontItalic: Boolean(layer.fontItalic),
               textAlign: layer.textAlign || 'center',
-              cardTextColor: layer.textColor || '#09090b',
-              textEffect: 'flash_pulse',
+              cardTextColor: layer.textColor || (layerTransparent ? '#ffffff' : '#09090b'),
+              cardTextColor2: layer.textColor2,
+              textEffect: layer.textEffect || 'flash_pulse',
               textStrokeWidth: layer.strokeWidth || 0,
               textStrokeColor: layer.strokeColor || '#000000',
+              transparentCardBox: layerTransparent,
             };
             drawAnimatedMultilineText(ctx, flashTxt, lx, ly, lw, lh, lCg, scale, timestamp, slide.slideElapsedMs, {
               textColor: lCg.cardTextColor,
+              textColor2: layer.textColor2,
               ignoreVerticalPadding: true,
             });
           }
         }
       } else if (layer.type === 'text' || layer.type === 'breaking_headline') {
-        if (layer.fillColor && layer.fillColor !== 'transparent') {
+        const layerTransparent =
+          layer.showBgBox === false ||
+          Boolean(layer.transparentTextOnly) ||
+          (layer.showBgBox === undefined && !showPlateBg);
+        if (!layerTransparent && layer.fillColor && layer.fillColor !== 'transparent') {
           drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
           const gFill = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
           gFill.addColorStop(0, layer.fillColor);
@@ -4986,12 +5094,15 @@ export function renderNewsCardFrame(
           letterSpacing: layer.letterSpacing || 0,
           textAlign: layer.textAlign || 'center',
           cardTextColor: layer.textColor || '#ffffff',
-          textEffect: layer.type === 'breaking_headline' ? (cg.textEffect || 'glitter_shine') : 'glitter_shine',
+          cardTextColor2: layer.textColor2 ?? cg.cardTextColor2,
+          textEffect: layer.textEffect || (layer.type === 'breaking_headline' ? (cg.textEffect || 'glitter_shine') : 'glitter_shine'),
           textStrokeWidth: layer.strokeWidth || 0,
           textStrokeColor: layer.strokeColor || '#000000',
+          transparentCardBox: layerTransparent,
         };
         drawAnimatedMultilineText(ctx, boundTxt, lx, ly, lw, lh, lCg, scale, timestamp, slide.slideElapsedMs, {
           textColor: lCg.cardTextColor,
+          textColor2: lCg.cardTextColor2,
           ignoreVerticalPadding: true,
         });
       } else if (layer.type === 'video') {
@@ -5022,8 +5133,27 @@ export function renderNewsCardFrame(
             }
           } else {
             const lVid = options.getVideo ? options.getVideo(layerMediaUrl, layer.fileName) : null;
-            if (lVid && lVid.readyState >= 1 && lVid.videoWidth > 0 && lVid.videoHeight > 0) {
-              drawFittedMedia(ctx, lVid, lVid.videoWidth, lVid.videoHeight, lx, ly, lw, lh, fitMode);
+            const deckVid = options.videoElement;
+            const normLayerFile = (layer.fileName || '').trim().toLowerCase();
+            const normCardFile = (resolvedMedia.fileName || card.videoFileName || '').trim().toLowerCase();
+            const deckMatchesLayer =
+              Boolean(
+                deckVid &&
+                  deckVid.readyState >= 1 &&
+                  deckVid.videoWidth > 0 &&
+                  deckVid.videoHeight > 0
+              ) &&
+              (layerMediaUrl === resolvedMedia.url ||
+                layerMediaUrl === resolvedMedia.serverUrl ||
+                (Boolean(normLayerFile) && normLayerFile === normCardFile));
+            const usableVid =
+              lVid && lVid.readyState >= 1 && lVid.videoWidth > 0 && lVid.videoHeight > 0
+                ? lVid
+                : deckMatchesLayer
+                  ? deckVid
+                  : null;
+            if (usableVid && usableVid.readyState >= 1 && usableVid.videoWidth > 0 && usableVid.videoHeight > 0) {
+              drawFittedMedia(ctx, usableVid, usableVid.videoWidth, usableVid.videoHeight, lx, ly, lw, lh, fitMode);
             } else {
               ctx.fillStyle = '#050810';
               ctx.fillRect(lx, ly, lw, lh);
@@ -5045,7 +5175,7 @@ export function renderNewsCardFrame(
             lRad,
             options.videoElement,
             primaryImg,
-            options.fallbackCanvas
+            mediaFallbackCanvas
           );
         }
         if ((layer.borderWidth || 0) > 0) {
@@ -5064,7 +5194,7 @@ export function renderNewsCardFrame(
           lRad,
           layer.mediaFitMode || cg.mediaFitMode || 'fill',
           effectiveCameraEl,
-          (layer.useChromaScene || card.cameraUseChromaScene) ? effectiveCameraCanvas : null,
+          effectiveCameraCanvas,
           options.fallbackCanvas,
           'LIVE CAM'
         );
@@ -5325,7 +5455,7 @@ export function renderNewsCardFrame(
       frameR,
       options.videoElement,
       primaryImg,
-      options.fallbackCanvas
+      mediaFallbackCanvas
     );
 
     ctx.save();
@@ -5336,38 +5466,40 @@ export function renderNewsCardFrame(
     ctx.restore();
 
     // Right Royal Ruby & Double-Gold Framed Breaking Plate
-    ctx.save();
-    if (cg.cardShadow !== false) {
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = 26 * scale;
-      ctx.shadowOffsetY = 8 * scale;
+    if (showPlateBg) {
+      ctx.save();
+      if (cg.cardShadow !== false) {
+        ctx.shadowColor = 'rgba(0,0,0,0.55)';
+        ctx.shadowBlur = 26 * scale;
+        ctx.shadowOffsetY = 8 * scale;
+      }
+      const rg = ctx.createLinearGradient(rightX, contentY, rightX + rightW, contentY + contentH);
+      rg.addColorStop(0, cg.cardBgColor || '#7f0606');
+      rg.addColorStop(0.5, cg.cardBgColor2 ? cg.cardBgColor || '#9f1239' : '#9f1239');
+      rg.addColorStop(1, cg.cardBgColor2 || '#4c0519');
+      drawRoundedRectPath(ctx, rightX, contentY, rightW, contentH, frameR);
+      ctx.fillStyle = rg;
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+
+      // Double Metallic Gold Outer & Inner Rim
+      ctx.strokeStyle = cg.cardBorderColor || '#facc15';
+      ctx.lineWidth = Math.max(2, 4.5 * scale);
+      ctx.stroke();
+
+      const inset = Math.round(9 * scale);
+      drawRoundedRectPath(ctx, rightX + inset, contentY + inset, rightW - inset * 2, contentH - inset * 2, Math.max(4, frameR - 4));
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
+      ctx.lineWidth = Math.max(1, 1.8 * scale);
+      ctx.stroke();
+
+      // Top Gold Metallic Accent Tab
+      const tabW = Math.round(Math.min(rightW * 0.42, 260 * scale));
+      const tabH = Math.round(10 * scale);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(rightX + Math.round((rightW - tabW) / 2), contentY - Math.round(5 * scale), tabW, tabH);
+      ctx.restore();
     }
-    const rg = ctx.createLinearGradient(rightX, contentY, rightX + rightW, contentY + contentH);
-    rg.addColorStop(0, cg.cardBgColor || '#7f0606');
-    rg.addColorStop(0.5, '#9f1239');
-    rg.addColorStop(1, '#4c0519');
-    drawRoundedRectPath(ctx, rightX, contentY, rightW, contentH, frameR);
-    ctx.fillStyle = rg;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-
-    // Double Metallic Gold Outer & Inner Rim
-    ctx.strokeStyle = cg.cardBorderColor || '#facc15';
-    ctx.lineWidth = Math.max(2, 4.5 * scale);
-    ctx.stroke();
-
-    const inset = Math.round(9 * scale);
-    drawRoundedRectPath(ctx, rightX + inset, contentY + inset, rightW - inset * 2, contentH - inset * 2, Math.max(4, frameR - 4));
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
-    ctx.lineWidth = Math.max(1, 1.8 * scale);
-    ctx.stroke();
-
-    // Top Gold Metallic Accent Tab
-    const tabW = Math.round(Math.min(rightW * 0.42, 260 * scale));
-    const tabH = Math.round(10 * scale);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(rightX + Math.round((rightW - tabW) / 2), contentY - Math.round(5 * scale), tabW, tabH);
-    ctx.restore();
 
     drawAnimatedMultilineText(
       ctx,
@@ -5527,19 +5659,21 @@ export function renderNewsCardFrame(
     const boxW = vw - Math.round(680 * scale);
     const boxH = Math.round(495 * scale);
 
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur = 32 * scale;
-    ctx.shadowOffsetY = 14 * scale;
-    const wg = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
-    wg.addColorStop(0, '#ffffff');
-    wg.addColorStop(0.55, '#e2e8f0');
-    wg.addColorStop(1, '#f8fafc');
-    ctx.fillStyle = wg;
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = cg.cardBorderColor || '#991b1b';
-    ctx.lineWidth = Math.max(2, 5 * scale);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
+    if (showPlateBg) {
+      ctx.shadowColor = 'rgba(0,0,0,0.55)';
+      ctx.shadowBlur = 32 * scale;
+      ctx.shadowOffsetY = 14 * scale;
+      const wg = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
+      wg.addColorStop(0, cg.cardBgColor || '#ffffff');
+      wg.addColorStop(0.55, cg.cardBgColor2 || '#e2e8f0');
+      wg.addColorStop(1, cg.cardBgColor2 || '#f8fafc');
+      ctx.fillStyle = wg;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = cg.cardBorderColor || '#991b1b';
+      ctx.lineWidth = Math.max(2, 5 * scale);
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+    }
     ctx.restore();
 
     drawAnimatedMultilineText(
@@ -5628,15 +5762,17 @@ export function renderNewsCardFrame(
     const innerY = boxY + headerBarH;
     const innerW = boxW - innerPad * 2;
     const innerH = boxH - headerBarH - innerPad;
-    const wg = ctx.createLinearGradient(innerX, innerY, innerX + innerW, innerY + innerH);
-    wg.addColorStop(0, '#ffffff');
-    wg.addColorStop(0.55, '#f1f5f9');
-    wg.addColorStop(1, '#ffffff');
-    ctx.fillStyle = wg;
-    ctx.fillRect(innerX, innerY, innerW, innerH);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = Math.max(1.5, 3 * scale);
-    ctx.strokeRect(innerX, innerY, innerW, innerH);
+    if (showPlateBg) {
+      const wg = ctx.createLinearGradient(innerX, innerY, innerX + innerW, innerY + innerH);
+      wg.addColorStop(0, cg.cardBgColor || '#ffffff');
+      wg.addColorStop(0.55, cg.cardBgColor2 || '#f1f5f9');
+      wg.addColorStop(1, cg.cardBgColor2 || '#ffffff');
+      ctx.fillStyle = wg;
+      ctx.fillRect(innerX, innerY, innerW, innerH);
+      ctx.strokeStyle = cg.cardBorderColor || '#cbd5e1';
+      ctx.lineWidth = Math.max(1.5, 3 * scale);
+      ctx.strokeRect(innerX, innerY, innerW, innerH);
+    }
     ctx.restore();
 
     drawAnimatedMultilineText(
@@ -5785,21 +5921,23 @@ export function renderNewsCardFrame(
     ctx.fillText(headerStr, plateX + headW * 0.5, plateY + headH / 2 + 2, headW - Math.round(48 * scale));
 
     // Deep Royal Crimson Cut-Corner Main Breaking Box
-    ctx.beginPath();
-    ctx.moveTo(plateX, bodyY);
-    ctx.lineTo(plateX + plateW - bevelCut, bodyY);
-    ctx.lineTo(plateX + plateW, bodyY + bevelCut);
-    ctx.lineTo(plateX + plateW, bodyY + bodyH);
-    ctx.lineTo(plateX, bodyY + bodyH);
-    ctx.closePath();
-    const bgG = ctx.createLinearGradient(plateX, bodyY, plateX, bodyY + bodyH);
-    bgG.addColorStop(0, cg.cardBgColor || '#8f0707');
-    bgG.addColorStop(1, '#580202');
-    ctx.fillStyle = bgG;
-    ctx.fill();
-    ctx.strokeStyle = cg.cardBorderColor || '#ffffff';
-    ctx.lineWidth = Math.max(2, 5 * scale);
-    ctx.stroke();
+    if (showPlateBg) {
+      ctx.beginPath();
+      ctx.moveTo(plateX, bodyY);
+      ctx.lineTo(plateX + plateW - bevelCut, bodyY);
+      ctx.lineTo(plateX + plateW, bodyY + bevelCut);
+      ctx.lineTo(plateX + plateW, bodyY + bodyH);
+      ctx.lineTo(plateX, bodyY + bodyH);
+      ctx.closePath();
+      const bgG = ctx.createLinearGradient(plateX, bodyY, plateX, bodyY + bodyH);
+      bgG.addColorStop(0, cg.cardBgColor || '#8f0707');
+      bgG.addColorStop(1, cg.cardBgColor2 || '#580202');
+      ctx.fillStyle = bgG;
+      ctx.fill();
+      ctx.strokeStyle = cg.cardBorderColor || '#ffffff';
+      ctx.lineWidth = Math.max(2, 5 * scale);
+      ctx.stroke();
+    }
     ctx.restore();
 
     drawAnimatedMultilineText(
@@ -5849,12 +5987,21 @@ export function renderNewsCardFrame(
     const headW = vw - Math.round(320 * scale);
 
     // Upper White Bar + Lower Crimson Bar
-    ctx.save();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(vx + leftPad, vy + topPad, headW, bar1H);
-    ctx.fillStyle = '#8b0000';
-    ctx.fillRect(vx + leftPad, vy + topPad + bar1H, headW, bar2H);
-    ctx.restore();
+    if (showPlateBg) {
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(vx + leftPad, vy + topPad, headW, bar1H);
+      if (cg.cardBgColor2) {
+        const b2g = ctx.createLinearGradient(vx + leftPad, vy + topPad + bar1H, vx + leftPad, vy + topPad + bar1H + bar2H);
+        b2g.addColorStop(0, cg.cardBgColor || '#8b0000');
+        b2g.addColorStop(1, cg.cardBgColor2);
+        ctx.fillStyle = b2g;
+      } else {
+        ctx.fillStyle = cg.cardBgColor || '#8b0000';
+      }
+      ctx.fillRect(vx + leftPad, vy + topPad + bar1H, headW, bar2H);
+      ctx.restore();
+    }
 
     drawAnimatedMultilineText(
       ctx,
@@ -5881,7 +6028,7 @@ export function renderNewsCardFrame(
       scale,
       timestamp,
       slide.slideElapsedMs,
-      { textColor: '#ffffff', fontSizeOverride: 42, alignOverride: 'center', ignoreVerticalPadding: true }
+      { textColor: cg.cardTextColor || '#ffffff', fontSizeOverride: 42, alignOverride: 'center', ignoreVerticalPadding: true }
     );
 
     drawTopLogoCard(
@@ -5914,7 +6061,7 @@ export function renderNewsCardFrame(
       0,
       options.videoElement,
       primaryImg,
-      options.fallbackCanvas
+      mediaFallbackCanvas
     );
 
     // Center Vertical Crimson/Gold Pillar
@@ -5962,7 +6109,7 @@ export function renderNewsCardFrame(
         0,
         options.videoElement,
         primaryImg,
-        options.fallbackCanvas
+        mediaFallbackCanvas
       );
     }
 
@@ -6001,7 +6148,7 @@ export function renderNewsCardFrame(
         0,
         options.videoElement,
         primaryImg,
-        options.fallbackCanvas
+        mediaFallbackCanvas
       );
       // Subtle dark dramatic vignette over custom backdrop so red frame pops cleanly
       ctx.save();
@@ -6104,81 +6251,83 @@ export function renderNewsCardFrame(
     const frameW = vw - Math.round(116 * scale);
     const frameH = Math.max(260, vy + vh - tickerH - Math.round(78 * scale) - frameY);
 
-    ctx.save();
-    // Outer soft drop shadow
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 34 * scale;
-    ctx.shadowOffsetY = 12 * scale;
-    ctx.fillStyle = cg.cardBgColor || '#990609';
-    ctx.fillRect(frameX, frameY, frameW, frameH);
-    ctx.restore();
+    if (showPlateBg) {
+      ctx.save();
+      // Outer soft drop shadow
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+      ctx.shadowBlur = 34 * scale;
+      ctx.shadowOffsetY = 12 * scale;
+      ctx.fillStyle = cg.cardBgColor || '#990609';
+      ctx.fillRect(frameX, frameY, frameW, frameH);
+      ctx.restore();
 
-    // Rich crimson vertical gradient inside frame
-    ctx.save();
-    const plateGrad = ctx.createLinearGradient(frameX, frameY, frameX, frameY + frameH);
-    plateGrad.addColorStop(0, '#850307');
-    plateGrad.addColorStop(0.42, cg.cardBgColor || '#bd080d');
-    plateGrad.addColorStop(0.54, '#a60509');
-    plateGrad.addColorStop(1, '#580104');
-    ctx.fillStyle = plateGrad;
-    ctx.fillRect(frameX, frameY, frameW, frameH);
+      // Rich crimson vertical gradient inside frame
+      ctx.save();
+      const plateGrad = ctx.createLinearGradient(frameX, frameY, frameX, frameY + frameH);
+      plateGrad.addColorStop(0, cg.cardBgColor || '#850307');
+      plateGrad.addColorStop(0.42, cg.cardBgColor || '#bd080d');
+      plateGrad.addColorStop(0.54, cg.cardBgColor2 || '#a60509');
+      plateGrad.addColorStop(1, cg.cardBgColor2 || '#580104');
+      ctx.fillStyle = plateGrad;
+      ctx.fillRect(frameX, frameY, frameW, frameH);
 
-    // Subtle animated light sweep across crimson frame
-    const sweepPos = ((timestamp / 2800) % 1.8) - 0.4;
-    const sweepX = frameX + sweepPos * frameW;
-    const sweepGrad = ctx.createLinearGradient(
-      sweepX - 180 * scale,
-      frameY,
-      sweepX + 180 * scale,
-      frameY + frameH
-    );
-    sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    sweepGrad.addColorStop(0.5, 'rgba(255,220,220,0.11)');
-    sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = sweepGrad;
-    ctx.fillRect(frameX, frameY, frameW, frameH);
+      // Subtle animated light sweep across crimson frame
+      const sweepPos = ((timestamp / 2800) % 1.8) - 0.4;
+      const sweepX = frameX + sweepPos * frameW;
+      const sweepGrad = ctx.createLinearGradient(
+        sweepX - 180 * scale,
+        frameY,
+        sweepX + 180 * scale,
+        frameY + frameH
+      );
+      sweepGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      sweepGrad.addColorStop(0.5, 'rgba(255,220,220,0.11)');
+      sweepGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sweepGrad;
+      ctx.fillRect(frameX, frameY, frameW, frameH);
 
-    // Outer bright red-coral metallic bevel frame
-    const borderCol = cg.cardBorderColor || '#f87171';
-    ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = Math.max(4, 10 * scale);
-    ctx.strokeRect(frameX, frameY, frameW, frameH);
+      // Outer bright red-coral metallic bevel frame
+      const borderCol = cg.cardBorderColor || '#f87171';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = Math.max(4, 10 * scale);
+      ctx.strokeRect(frameX, frameY, frameW, frameH);
 
-    // Inner crisp highlight rule (double-bordered broadcast frame)
-    const inset = Math.round(16 * scale);
-    ctx.strokeStyle = borderCol;
-    ctx.lineWidth = Math.max(1.5, 3 * scale);
-    ctx.strokeRect(frameX + inset, frameY + inset, frameW - inset * 2, frameH - inset * 2);
+      // Inner crisp highlight rule (double-bordered broadcast frame)
+      const inset = Math.round(16 * scale);
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = Math.max(1.5, 3 * scale);
+      ctx.strokeRect(frameX + inset, frameY + inset, frameW - inset * 2, frameH - inset * 2);
 
-    // Top & bottom glowing flare glints on the bevel edge
-    const glintTop = ctx.createRadialGradient(
-      frameX + frameW * 0.5,
-      frameY,
-      2,
-      frameX + frameW * 0.5,
-      frameY,
-      Math.round(180 * scale)
-    );
-    glintTop.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-    glintTop.addColorStop(0.35, 'rgba(254, 202, 202, 0.35)');
-    glintTop.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = glintTop;
-    ctx.fillRect(frameX + frameW * 0.25, frameY - 14 * scale, frameW * 0.5, 28 * scale);
+      // Top & bottom glowing flare glints on the bevel edge
+      const glintTop = ctx.createRadialGradient(
+        frameX + frameW * 0.5,
+        frameY,
+        2,
+        frameX + frameW * 0.5,
+        frameY,
+        Math.round(180 * scale)
+      );
+      glintTop.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      glintTop.addColorStop(0.35, 'rgba(254, 202, 202, 0.35)');
+      glintTop.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = glintTop;
+      ctx.fillRect(frameX + frameW * 0.25, frameY - 14 * scale, frameW * 0.5, 28 * scale);
 
-    const glintBot = ctx.createRadialGradient(
-      frameX + frameW * 0.52,
-      frameY + frameH,
-      2,
-      frameX + frameW * 0.52,
-      frameY + frameH,
-      Math.round(190 * scale)
-    );
-    glintBot.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-    glintBot.addColorStop(0.4, 'rgba(252, 165, 165, 0.32)');
-    glintBot.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = glintBot;
-    ctx.fillRect(frameX + frameW * 0.25, frameY + frameH - 12 * scale, frameW * 0.55, 24 * scale);
-    ctx.restore();
+      const glintBot = ctx.createRadialGradient(
+        frameX + frameW * 0.52,
+        frameY + frameH,
+        2,
+        frameX + frameW * 0.52,
+        frameY + frameH,
+        Math.round(190 * scale)
+      );
+      glintBot.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      glintBot.addColorStop(0.4, 'rgba(252, 165, 165, 0.32)');
+      glintBot.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = glintBot;
+      ctx.fillRect(frameX + frameW * 0.25, frameY + frameH - 12 * scale, frameW * 0.55, 24 * scale);
+      ctx.restore();
+    }
 
     // Top Header Assembly resting directly on top edge of the crimson frame:
     // Left dramatic 3D outlined flash tag + Right crisp white BREAKING block
@@ -6284,7 +6433,7 @@ export function renderNewsCardFrame(
         0,
         options.videoElement,
         primaryImg,
-        options.fallbackCanvas
+        mediaFallbackCanvas
       );
       ctx.save();
       ctx.fillStyle = 'rgba(24, 14, 6, 0.25)';
@@ -6452,88 +6601,90 @@ export function renderNewsCardFrame(
     }
 
     // Main Deep Crimson-Maroon Rounded Plate with 4 Glowing Red Corner Rivets
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = 32 * scale;
-    ctx.shadowOffsetY = 14 * scale;
-    drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, plateR);
-    const maroonGrad = ctx.createLinearGradient(plateX, plateY, plateX + plateW * 0.65, plateY + plateH);
-    maroonGrad.addColorStop(0, '#9e060b');
-    maroonGrad.addColorStop(0.45, cg.cardBgColor || '#b8080e');
-    maroonGrad.addColorStop(1, '#4f0104');
-    ctx.fillStyle = maroonGrad;
-    ctx.fill();
-    ctx.restore();
+    if (showPlateBg) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+      ctx.shadowBlur = 32 * scale;
+      ctx.shadowOffsetY = 14 * scale;
+      drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, plateR);
+      const maroonGrad = ctx.createLinearGradient(plateX, plateY, plateX + plateW * 0.65, plateY + plateH);
+      maroonGrad.addColorStop(0, cg.cardBgColor || '#9e060b');
+      maroonGrad.addColorStop(0.45, cg.cardBgColor || '#b8080e');
+      maroonGrad.addColorStop(1, cg.cardBgColor2 || '#4f0104');
+      ctx.fillStyle = maroonGrad;
+      ctx.fill();
+      ctx.restore();
 
-    // Subtle diagonal metallic sheen + floating orange embers inside the maroon plate
-    ctx.save();
-    drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, plateR);
-    ctx.clip();
-    const tSec = timestamp / 1000;
-    const sweepPos = ((timestamp / 3000) % 1.8) - 0.4;
-    const sweepX = plateX + sweepPos * plateW;
-    const diagSheen = ctx.createLinearGradient(
-      sweepX - 240 * scale,
-      plateY,
-      sweepX + 240 * scale,
-      plateY + plateH
-    );
-    diagSheen.addColorStop(0, 'rgba(255,255,255,0)');
-    diagSheen.addColorStop(0.5, 'rgba(255,255,255,0.09)');
-    diagSheen.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = diagSheen;
-    ctx.fillRect(plateX, plateY, plateW, plateH);
+      // Subtle diagonal metallic sheen + floating orange embers inside the maroon plate
+      ctx.save();
+      drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, plateR);
+      ctx.clip();
+      const tSec = timestamp / 1000;
+      const sweepPos = ((timestamp / 3000) % 1.8) - 0.4;
+      const sweepX = plateX + sweepPos * plateW;
+      const diagSheen = ctx.createLinearGradient(
+        sweepX - 240 * scale,
+        plateY,
+        sweepX + 240 * scale,
+        plateY + plateH
+      );
+      diagSheen.addColorStop(0, 'rgba(255,255,255,0)');
+      diagSheen.addColorStop(0.5, 'rgba(255,255,255,0.09)');
+      diagSheen.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = diagSheen;
+      ctx.fillRect(plateX, plateY, plateW, plateH);
 
-    const intensity = Math.max(0, Math.min(1, (cg.glitterIntensity ?? 85) / 100));
-    if (intensity > 0.05) {
-      for (const seed of GLITTER_SEEDS) {
-        const fy = ((seed.y - (tSec * seed.speed * 0.16)) % 1 + 1) % 1;
-        const fx = (seed.x + Math.sin(tSec * 1.2 + seed.phase) * 0.03 + 1) % 1;
-        const alpha = (0.3 + 0.6 * Math.abs(Math.sin(tSec * 3.4 + seed.phase))) * intensity;
-        ctx.fillStyle = seed.gold
-          ? `rgba(251, 146, 60, ${alpha.toFixed(3)})`
-          : `rgba(254, 215, 170, ${alpha.toFixed(3)})`;
+      const intensity = Math.max(0, Math.min(1, (cg.glitterIntensity ?? 85) / 100));
+      if (intensity > 0.05) {
+        for (const seed of GLITTER_SEEDS) {
+          const fy = ((seed.y - (tSec * seed.speed * 0.16)) % 1 + 1) % 1;
+          const fx = (seed.x + Math.sin(tSec * 1.2 + seed.phase) * 0.03 + 1) % 1;
+          const alpha = (0.3 + 0.6 * Math.abs(Math.sin(tSec * 3.4 + seed.phase))) * intensity;
+          ctx.fillStyle = seed.gold
+            ? `rgba(251, 146, 60, ${alpha.toFixed(3)})`
+            : `rgba(254, 215, 170, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(
+            plateX + fx * plateW,
+            plateY + fy * plateH,
+            seed.size * 1.5 * scale,
+            seed.size * 0.75 * scale,
+            -0.4,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // Subtle metallic dark-crimson rim & 4 glowing red corner rivets
+      ctx.save();
+      drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, plateR);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+      ctx.lineWidth = Math.max(2, 4 * scale);
+      ctx.stroke();
+
+      const rivetOff = Math.round(28 * scale);
+      const rivetR = Math.max(5, 11 * scale);
+      const rivetCoords: Array<[number, number]> = [
+        [plateX + rivetOff, plateY + rivetOff],
+        [plateX + plateW - rivetOff, plateY + rivetOff],
+        [plateX + rivetOff, plateY + plateH - rivetOff],
+        [plateX + plateW - rivetOff, plateY + plateH - rivetOff],
+      ];
+      for (const [rx, ry] of rivetCoords) {
+        const rg = ctx.createRadialGradient(rx - rivetR * 0.25, ry - rivetR * 0.25, rivetR * 0.1, rx, ry, rivetR);
+        rg.addColorStop(0, '#fca5a5');
+        rg.addColorStop(0.55, '#dc2626');
+        rg.addColorStop(1, '#450a0a');
+        ctx.fillStyle = rg;
         ctx.beginPath();
-        ctx.ellipse(
-          plateX + fx * plateW,
-          plateY + fy * plateH,
-          seed.size * 1.5 * scale,
-          seed.size * 0.75 * scale,
-          -0.4,
-          0,
-          Math.PI * 2
-        );
+        ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
     }
-    ctx.restore();
-
-    // Subtle metallic dark-crimson rim & 4 glowing red corner rivets
-    ctx.save();
-    drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, plateR);
-    ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
-    ctx.lineWidth = Math.max(2, 4 * scale);
-    ctx.stroke();
-
-    const rivetOff = Math.round(28 * scale);
-    const rivetR = Math.max(5, 11 * scale);
-    const rivetCoords: Array<[number, number]> = [
-      [plateX + rivetOff, plateY + rivetOff],
-      [plateX + plateW - rivetOff, plateY + rivetOff],
-      [plateX + rivetOff, plateY + plateH - rivetOff],
-      [plateX + plateW - rivetOff, plateY + plateH - rivetOff],
-    ];
-    for (const [rx, ry] of rivetCoords) {
-      const rg = ctx.createRadialGradient(rx - rivetR * 0.25, ry - rivetR * 0.25, rivetR * 0.1, rx, ry, rivetR);
-      rg.addColorStop(0, '#fca5a5');
-      rg.addColorStop(0.55, '#dc2626');
-      rg.addColorStop(1, '#450a0a');
-      ctx.fillStyle = rg;
-      ctx.beginPath();
-      ctx.arc(rx, ry, rivetR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
 
     // Centered Bold White Headline inside the 4-rivet plate
     drawAnimatedMultilineText(
@@ -6592,22 +6743,31 @@ export function renderNewsCardFrame(
   const rightX = leftX + leftW + gap;
   const radius = Math.round((cg.cardRadius || 18) * scale);
 
-  ctx.save();
-  if (cg.cardShadow !== false) {
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 30 * scale;
-    ctx.shadowOffsetY = 10 * scale;
+  if (showPlateBg) {
+    ctx.save();
+    if (cg.cardShadow !== false) {
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 30 * scale;
+      ctx.shadowOffsetY = 10 * scale;
+    }
+    drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
+    if (cg.cardBgColor2) {
+      const pGrad = ctx.createLinearGradient(leftX, topY, leftX, topY + contentH);
+      pGrad.addColorStop(0, cg.cardBgColor || '#0f172a');
+      pGrad.addColorStop(1, cg.cardBgColor2);
+      ctx.fillStyle = pGrad;
+    } else {
+      ctx.fillStyle = cg.cardBgColor || '#0f172a';
+    }
+    ctx.fill();
+    ctx.strokeStyle = cg.cardBorderColor || '#38bdf8';
+    ctx.lineWidth = Math.max(2, 4 * scale);
+    ctx.stroke();
+    ctx.restore();
   }
-  drawRoundedRectPath(ctx, leftX, topY, leftW, contentH, radius);
-  ctx.fillStyle = cg.cardBgColor || '#0f172a';
-  ctx.fill();
-  ctx.strokeStyle = cg.cardBorderColor || '#38bdf8';
-  ctx.lineWidth = Math.max(2, 4 * scale);
-  ctx.stroke();
-  ctx.restore();
 
   drawAnimatedMultilineText(ctx, headlineStr, leftX, topY, leftW, contentH, cg, scale, timestamp, slide.slideElapsedMs);
-  drawVideoOrMediaIntoRect(ctx, card, rightX, topY, rightW, contentH, radius, options.videoElement, primaryImg, options.fallbackCanvas);
+  drawVideoOrMediaIntoRect(ctx, card, rightX, topY, rightW, contentH, radius, options.videoElement, primaryImg, mediaFallbackCanvas);
 
   ctx.save();
   drawRoundedRectPath(ctx, rightX, topY, rightW, contentH, radius);
