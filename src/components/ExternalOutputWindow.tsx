@@ -18,6 +18,7 @@ import {
   shouldUseDirectHardwareDisplayPlayback,
 } from '../utils/playoutPlaybackEngine';
 import { liveSceneCompositor } from '../services/liveSceneCompositor';
+import { createDefaultLiveSceneConfig } from '../utils/liveSceneHelpers';
 import { connectDisplayStreamReceiver } from '../utils/masterBroadcastBus';
 import {
   createLiveBroadcastCaptureStream,
@@ -74,7 +75,10 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
 
   const [liveChannel, setLiveChannel] = useState<TVChannel>(initialChannel);
   const [rtcActive, setRtcActive] = useState<boolean>(false);
+  const [rtcHasVideoFrame, setRtcHasVideoFrame] = useState<boolean>(false);
   const [rtcReconnectSeq, setRtcReconnectSeq] = useState<number>(0);
+  const rtcFallbackLockedRef = useRef<boolean>(false);
+  const rtcFailCountRef = useRef<number>(0);
   const rtcFrameProgressRef = useRef<{ lastTime: number; lastWidth: number; stuckTicks: number }>({
     lastTime: -1,
     lastWidth: 0,
@@ -203,6 +207,25 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     return a.audioOutputTarget === 'software';
   };
 
+  const applySafeVideoCors = (v: HTMLVideoElement | HTMLMediaElement | null, targetUrl?: string) => {
+    if (!v) return;
+    const raw = String(targetUrl || '').trim();
+    if (!raw) {
+      v.removeAttribute('crossorigin');
+      return;
+    }
+    const isSameOriginOrLocal =
+      raw.startsWith('/') ||
+      raw.startsWith('blob:') ||
+      raw.startsWith('data:') ||
+      (typeof window !== 'undefined' && raw.startsWith(window.location.origin));
+    if (isSameOriginOrLocal) {
+      v.crossOrigin = 'anonymous';
+    } else {
+      v.removeAttribute('crossorigin');
+    }
+  };
+
   const restoreDisplayDeckAudio = (v: HTMLVideoElement | null) => {
     if (!v) return;
     const ch = liveChannelRef.current;
@@ -296,11 +319,12 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       rtcStreamTrackSigRef.current = trackSig;
     }
 
+    const hasVisibleRtcFrame = v.videoWidth > 0 && v.videoHeight > 0;
     v.volume = vol;
-    v.muted = shouldMuteAudio;
+    v.muted = shouldMuteAudio || !hasVisibleRtcFrame;
 
-    if (shouldMuteAudio) {
-      setRtcAudioBlocked(false);
+    if (shouldMuteAudio || !hasVisibleRtcFrame) {
+      if (shouldMuteAudio) setRtcAudioBlocked(false);
       if (v.paused) {
         v.play().catch(() => {});
       }
@@ -323,7 +347,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
 
   // Direct GPU Hardware Playback on 2nd Display for persisted HD/4K Playlist, Program, Every N Min Ads,
   // and HLS streams: eliminates 1080p 2D canvas readback & WebRTC re-encoding while keeping CG overlays 1:1.
-  // Live Camera, Scene Studio, News Card Playout, SWF, images, and unsaved blob: clips use WebRTC loopback.
+  // Live Camera, Scene Studio, live-camera News Cards, SWF, and unsaved blob: clips use WebRTC loopback.
   const preferDirectGpuPlayback =
     isStandaloneWindow &&
     !isCleanPlayout &&
@@ -335,17 +359,37 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     !isYouTubeLiveStageActive(liveChannel) &&
     !preferDirectGpuPlayback;
 
+  const showRtcStage = rtcActive && rtcHasVideoFrame;
+
   useEffect(() => {
     if (!needsMasterRtcBridge) {
       setRtcActive(false);
+      setRtcHasVideoFrame(false);
       setRtcAudioBlocked(false);
       rtcStreamTrackSigRef.current = '';
+      rtcFailCountRef.current = 0;
+      rtcFallbackLockedRef.current = false;
       setRtcWarmWaitDone(true);
       return;
     }
 
-    setRtcWarmWaitDone(false);
+    if (rtcFallbackLockedRef.current) {
+      setRtcActive(false);
+      setRtcHasVideoFrame(false);
+      setRtcWarmWaitDone(true);
+      return;
+    }
+
+    if (rtcFailCountRef.current === 0) {
+      setRtcWarmWaitDone(false);
+    } else {
+      setRtcWarmWaitDone(true);
+    }
     const graceTimer = window.setTimeout(() => {
+      rtcFailCountRef.current += 1;
+      if (rtcFailCountRef.current >= 2) {
+        rtcFallbackLockedRef.current = true;
+      }
       setRtcWarmWaitDone(true);
     }, 2200);
 
@@ -353,29 +397,23 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       (stream) => {
         window.clearTimeout(graceTimer);
         rtcStreamRef.current = stream;
-        // Immediately silence & pause any fallback decoders so zero duplicate audio can overlap WebRTC
-        for (const fb of [
-          internalMainVideoRef.current,
-          internalProgVideoRef.current,
-          internalAdVideoRef.current,
-          internalLiveVideoRef.current,
-          internalNewsCardVideoRef.current,
-          internalNewsCardBgmRef.current,
-        ]) {
-          if (fb) {
-            fb.muted = true;
-            if (!fb.paused) fb.pause();
-          }
-        }
         setRtcActive(true);
-        setRtcWarmWaitDone(false);
+        const alreadyHasFrame = Boolean(
+          rtcVideoRef.current &&
+            rtcVideoRef.current.srcObject === stream &&
+            rtcVideoRef.current.videoWidth > 0 &&
+            rtcVideoRef.current.videoHeight > 0
+        );
+        setRtcHasVideoFrame(alreadyHasFrame);
         syncRtcMediaPlayback();
       },
       () => {
         rtcStreamRef.current = null;
         rtcStreamTrackSigRef.current = '';
         setRtcActive(false);
+        setRtcHasVideoFrame(false);
         setRtcAudioBlocked(false);
+        setRtcWarmWaitDone(true);
       }
     );
 
@@ -385,9 +423,29 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       rtcStreamRef.current = null;
       rtcStreamTrackSigRef.current = '';
       setRtcActive(false);
+      setRtcHasVideoFrame(false);
       setRtcAudioBlocked(false);
     };
   }, [needsMasterRtcBridge, rtcReconnectSeq]);
+
+  useEffect(() => {
+    if (!showRtcStage) return;
+    // Once WebRTC video has a real decoded frame, silence & pause local fallback decoders so zero audio overlaps
+    for (const fb of [
+      internalMainVideoRef.current,
+      internalProgVideoRef.current,
+      internalAdVideoRef.current,
+      internalLiveVideoRef.current,
+      internalNewsCardVideoRef.current,
+      internalNewsCardBgmRef.current,
+    ]) {
+      if (fb) {
+        fb.muted = true;
+        if (!fb.paused) fb.pause();
+      }
+    }
+    syncRtcMediaPlayback();
+  }, [showRtcStage]);
 
   // Notify Studio automatically when standalone 2nd Display window opens/closes (both BroadcastChannel & HTTP /api/display/status)
   useEffect(() => {
@@ -466,10 +524,14 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       const shouldMute = isAudioMutedRef.current || isDisplay2AudioDisabled(ch);
       if (rtcActive && rtcStreamRef.current) {
         const v = rtcVideoRef.current;
-        if (!shouldMute && v && (v.paused || v.muted || !v.srcObject)) {
+        const hasFrame = Boolean(v && v.videoWidth > 0 && v.videoHeight > 0);
+        if (hasFrame && !rtcHasVideoFrame) {
+          setRtcHasVideoFrame(true);
+        }
+        if (hasFrame && !shouldMute && v && (v.paused || v.muted || !v.srcObject)) {
           syncRtcMediaPlayback();
         }
-        // Core i3 WebRTC freeze guard: if PLAYING and WebRTC video stays blank or frozen for >7s, reconnect cleanly
+        // Core i3 WebRTC freeze guard: if PLAYING and WebRTC video stays blank or frozen for >6s, fall back cleanly without loop
         if (ch.status === 'PLAYING' && v) {
           const tracker = rtcFrameProgressRef.current;
           const nowT = Number.isFinite(v.currentTime) ? v.currentTime : 0;
@@ -483,16 +545,23 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             tracker.lastTime = nowT;
             tracker.lastWidth = nowW;
             tracker.stuckTicks = 0;
+            rtcFailCountRef.current = 0;
           }
-          if (tracker.stuckTicks >= 7) {
+          if (tracker.stuckTicks >= 6) {
             tracker.stuckTicks = 0;
             tracker.lastTime = -1;
             tracker.lastWidth = 0;
+            rtcFailCountRef.current += 1;
             rtcStreamRef.current = null;
             rtcStreamTrackSigRef.current = '';
             setRtcActive(false);
+            setRtcHasVideoFrame(false);
             setRtcWarmWaitDone(true);
-            setRtcReconnectSeq((prev) => prev + 1);
+            if (rtcFailCountRef.current >= 2) {
+              rtcFallbackLockedRef.current = true;
+            } else {
+              setRtcReconnectSeq((prev) => prev + 1);
+            }
           }
         }
         return;
@@ -506,7 +575,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       }
     }, 1000);
     return () => window.clearInterval(t);
-  }, [rtcActive]);
+  }, [rtcActive, rtcHasVideoFrame]);
 
   const getActiveOutputVideoElement = (): HTMLVideoElement | null => {
     if (hasDirectStudioVideo && directRefs.current.activeVideoElement) {
@@ -644,12 +713,43 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
               serverUrl: fixMaybeBlob(c.serverUrl, c.videoServerUrl, c.videoFileName),
               videoUrl: fixMaybeBlob(c.videoUrl, c.serverUrl || c.videoServerUrl, c.videoFileName),
               imageUrl: fixMaybeBlob(c.imageUrl, c.imageServerUrl, c.imageFileName),
-              secondaryImageUrl: fixMaybeBlob(
-                c.secondaryImageUrl,
+              secondaryMediaUrl: fixMaybeBlob(
+                c.secondaryMediaUrl,
+                c.secondaryMediaServerUrl || c.secondaryImageServerUrl,
+                c.secondaryMediaFileName || c.secondaryImageFileName
+              ),
+              secondaryMediaServerUrl: fixMaybeBlob(
+                c.secondaryMediaServerUrl,
                 c.secondaryImageServerUrl,
-                c.secondaryImageFileName
+                c.secondaryMediaFileName
               ),
               bgmUrl: fixMaybeBlob(c.bgmUrl, undefined, c.bgmFileName || c.bgmTitle),
+              cg: c.cg
+                ? {
+                    ...c.cg,
+                    reporterPhotoUrl: fixMaybeBlob(
+                      c.cg.reporterPhotoUrl,
+                      undefined,
+                      c.cg.reporterName || 'reporter'
+                    ),
+                    logoUrl: fixMaybeBlob(c.cg.logoUrl, undefined, 'news-card-logo'),
+                  }
+                : c.cg,
+              customCgTemplate: c.customCgTemplate
+                ? {
+                    ...c.customCgTemplate,
+                    layers: Array.isArray(c.customCgTemplate.layers)
+                      ? c.customCgTemplate.layers.map((lyr: any) => ({
+                          ...lyr,
+                          mediaUrl: fixMaybeBlob(lyr.mediaUrl, lyr.serverUrl, lyr.name),
+                          serverUrl: fixMaybeBlob(lyr.serverUrl, lyr.mediaUrl, lyr.name),
+                          sequenceUrls: Array.isArray(lyr.sequenceUrls)
+                            ? lyr.sequenceUrls.map((su: string) => fixMaybeBlob(su, undefined, lyr.name))
+                            : lyr.sequenceUrls,
+                        }))
+                      : c.customCgTemplate.layers,
+                  }
+                : c.customCgTemplate,
               mediaPlaylist: Array.isArray(c.mediaPlaylist)
                 ? c.mediaPlaylist.map(fixClipUrl)
                 : c.mediaPlaylist,
@@ -1198,7 +1298,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
   }, [onExitOutputMode, targetDisplayIndex]);
 
   const useStandaloneFallbackDecoders =
-    !hasDirectStudioVideo && !rtcActive && (!needsMasterRtcBridge || rtcWarmWaitDone);
+    !hasDirectStudioVideo && !showRtcStage && (!needsMasterRtcBridge || rtcWarmWaitDone);
 
   const overlayPlaylistSig = [
     ...(liveChannel.bottomOverlay?.playlist || []).map((i) => `${i.id}:${(i as any).serverUrl || i.url || ''}:${i.enabled !== false}`),
@@ -1441,6 +1541,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
     }
     const eng = liveChannelRef.current.transmission?.engineSettings;
     const isLowRes = resolveEffectivePerformanceMode(eng?.performanceMode) === 'low_resource';
+    applySafeVideoCors(v, effectiveSrc);
     if (effectiveSrc.includes('/api/media/hls-manifest') && Hls.isSupported()) {
       const hls = new Hls({
         enableWorker: true,
@@ -1467,6 +1568,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             hlsSlotRef.current = null;
           }
           const fmp4Fallback = buildTranscodePlayUrl(rawClipUrl, eng, false);
+          applySafeVideoCors(v, fmp4Fallback);
           v.src = fmp4Fallback;
           v.load();
           if (shouldAutoPlayCheck()) {
@@ -1885,7 +1987,23 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
         ? getActiveNewsCard(liveChannel.newsCardPlayout).card
         : null;
     const needsNewsCardCamera = Boolean(
-      activeNewsCardNow && resolveActiveNewsCardMedia(activeNewsCardNow).kind === 'camera'
+      activeNewsCardNow &&
+        (resolveActiveNewsCardMedia(activeNewsCardNow).kind === 'camera' ||
+          activeNewsCardNow.cameraEnabled ||
+          activeNewsCardNow.template === 'video_camera_split_black' ||
+          activeNewsCardNow.template === 'camera_video_flash_black' ||
+          (activeNewsCardNow.template === 'custom_cg' &&
+            activeNewsCardNow.customCgTemplate?.layers?.some(
+              (l) => l.visible !== false && l.type === 'camera'
+            )))
+    );
+    const needsNewsCardChroma = Boolean(
+      needsNewsCardCamera &&
+        (activeNewsCardNow?.cameraUseChromaScene ||
+          (activeNewsCardNow?.template === 'custom_cg' &&
+            activeNewsCardNow.customCgTemplate?.layers?.some(
+              (l) => l.visible !== false && l.type === 'camera' && l.useChromaScene
+            )))
     );
     const isLiveActive = Boolean(live?.active) && live?.sourceType !== 'youtube';
 
@@ -1913,17 +2031,21 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       return;
     }
 
-    if ((needsNewsCardCamera || live?.sourceType !== 'scene') && isStandaloneWindow) {
+    if (!needsNewsCardChroma && (needsNewsCardCamera || live?.sourceType !== 'scene') && isStandaloneWindow) {
       liveSceneCompositor.stopAll();
     }
 
-    // Live Chroma Key + Multi-Layer CG Scene Studio
-    if (!needsNewsCardCamera && live?.sourceType === 'scene') {
+    // Live Chroma Key + Multi-Layer CG Scene Studio (full Live Input OR News Card Camera Chroma option)
+    if (needsNewsCardChroma || (!needsNewsCardCamera && live?.sourceType === 'scene')) {
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
-      liveSceneCompositor.setConfig(live.sceneConfig || null);
+      delete v.dataset.streamUrl;
+      const fallbackDev = activeNewsCardNow?.cameraDeviceId || live?.cameraDeviceId;
+      liveSceneCompositor.setConfig(
+        live?.sceneConfig || createDefaultLiveSceneConfig(fallbackDev)
+      );
       const sceneStream = liveSceneCompositor.getStream();
       if (sceneStream && v.srcObject !== sceneStream) {
         v.pause();
@@ -1931,7 +2053,10 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
         v.srcObject = sceneStream;
       }
       v.volume = Math.max(0.05, Math.min(1, liveChannel.transmission?.audio?.masterVolume ?? 0.9));
-      v.muted = isAudioMuted || Boolean(live.muted) || isDisplay2AudioDisabled(liveChannel);
+      v.muted =
+        isAudioMuted ||
+        (needsNewsCardCamera ? Boolean(activeNewsCardNow?.videoMuted) : Boolean(live?.muted)) ||
+        isDisplay2AudioDisabled(liveChannel);
       v.play().catch(() => {
         v.muted = true;
         v.play().catch(() => {});
@@ -1941,6 +2066,13 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
 
     // Live USB Camera / HDMI Capture Card (either full Live Input OR embedded inside News Card Playout)
     if (needsNewsCardCamera || live?.sourceType === 'camera') {
+      if (hlsRef.current) {
+        try {
+          hlsRef.current.destroy();
+        } catch {}
+        hlsRef.current = null;
+      }
+      delete v.dataset.streamUrl;
       let cancelled = false;
       const requestedDeviceId =
         (needsNewsCardCamera ? activeNewsCardNow?.cameraDeviceId : undefined) ||
@@ -2025,6 +2157,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
         }
 
         if (resolvedLive.isHls && Hls.isSupported()) {
+          applySafeVideoCors(v, streamUrl);
           const hls = new Hls({
             enableWorker: true,
             lowLatencyMode: false,
@@ -2061,7 +2194,9 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
               (streamUrl.startsWith('http://') || streamUrl.startsWith('https://'))
             ) {
               retriedProxy = true;
-              hls.loadSource(`/api/live/m3u8-proxy?url=${encodeURIComponent(streamUrl)}`);
+              const proxiedUrl = `/api/live/m3u8-proxy?url=${encodeURIComponent(streamUrl)}`;
+              applySafeVideoCors(v, proxiedUrl);
+              hls.loadSource(proxiedUrl);
               hls.startLoad();
               return;
             }
@@ -2077,6 +2212,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             }
           });
         } else {
+          applySafeVideoCors(v, streamUrl);
           v.src = streamUrl;
           v.load();
           playWithAudioSync(v);
@@ -2337,6 +2473,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             }
             if (effectiveIsHls && Hls.isSupported()) {
               const attachHls = (targetUrl: string, alreadyProxied: boolean) => {
+                applySafeVideoCors(vid, targetUrl);
                 const hls = new Hls({
                   enableWorker: true,
                   lowLatencyMode: false,
@@ -2388,6 +2525,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
               };
               attachHls(effectivePlayUrl, effectivePlayUrl.startsWith('/api/live/m3u8-proxy'));
             } else {
+              applySafeVideoCors(vid, effectivePlayUrl);
               vid.src = effectivePlayUrl;
               vid.load();
             }
@@ -2442,6 +2580,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
           if (cancelled || !finalBgmUrl) return;
           if (bgm.dataset.bgmUrl !== finalBgmUrl) {
             bgm.dataset.bgmUrl = finalBgmUrl;
+            applySafeVideoCors(bgm, finalBgmUrl);
             bgm.src = finalBgmUrl;
             bgm.load();
           }
@@ -2728,7 +2867,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
   // When direct GPU hardware <video> is active, throttle transparent 1920x1080 CG overlay repaints
   // (30fps when tickers/banners animate, 4fps when only static logo/clock is on-air) so D3D11 hardware video never sticks!
   useEffect(() => {
-    if (rtcActive) return;
+    if (showRtcStage) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     let running = true;
@@ -2821,7 +2960,7 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
       });
       disposePreloadVideoElement(preloadVideoRef.current);
     };
-  }, [rtcActive, hasDirectStudioVideo]);
+  }, [showRtcStage, hasDirectStudioVideo]);
 
   return (
     <div
@@ -2997,7 +3136,6 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             playsInline
             autoPlay
             preload="auto"
-            crossOrigin="anonymous"
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               if (liveChannelRef.current.newsCardPlayout?.active && liveChannelRef.current.status === 'PLAYING' && v.paused) {
@@ -3113,28 +3251,58 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             ref={internalNewsCardBgmRef}
             loop
             preload="auto"
-            crossOrigin="anonymous"
           />
         </div>
       )}
 
-      {/* Primary Zero-Buffer Output Stage */}
-      {rtcActive ? (
+      {/* Primary Zero-Buffer Output Stage (WebRTC video warms up safely off-stage until real frames decode) */}
+      {rtcActive && (
         <>
           <video
             ref={rtcVideoRef}
             playsInline
             autoPlay
-            style={{
-              width: fitMode === 'fill' ? '100vw' : '100%',
-              height: fitMode === 'fill' ? '100vh' : '100%',
-              maxWidth: '100vw',
-              maxHeight: '100vh',
-              objectFit: fitMode === 'fill' ? 'fill' : 'contain',
+            onLoadedData={(e) => {
+              if (e.currentTarget.videoWidth > 0 && e.currentTarget.videoHeight > 0) {
+                setRtcHasVideoFrame(true);
+                syncRtcMediaPlayback();
+              }
             }}
-            className="relative z-10 bg-black block"
+            onPlaying={(e) => {
+              if (e.currentTarget.videoWidth > 0 && e.currentTarget.videoHeight > 0) {
+                setRtcHasVideoFrame(true);
+                syncRtcMediaPlayback();
+              }
+            }}
+            onResize={(e) => {
+              if (e.currentTarget.videoWidth > 0 && e.currentTarget.videoHeight > 0) {
+                setRtcHasVideoFrame(true);
+                syncRtcMediaPlayback();
+              }
+            }}
+            style={
+              showRtcStage
+                ? {
+                    width: fitMode === 'fill' ? '100vw' : '100%',
+                    height: fitMode === 'fill' ? '100vh' : '100%',
+                    maxWidth: '100vw',
+                    maxHeight: '100vh',
+                    objectFit: fitMode === 'fill' ? 'fill' : 'contain',
+                  }
+                : {
+                    position: 'fixed',
+                    left: 0,
+                    top: 0,
+                    width: 160,
+                    height: 90,
+                    opacity: 0.01,
+                    pointerEvents: 'none',
+                    zIndex: 0,
+                  }
+            }
+            className={showRtcStage ? 'relative z-30 bg-black block' : 'pointer-events-none'}
           />
-          {rtcAudioBlocked && !isAudioMuted && !isDisplay2AudioDisabled(liveChannel) && (
+          {showRtcStage && rtcAudioBlocked && !isAudioMuted && !isDisplay2AudioDisabled(liveChannel) && (
             <button
               type="button"
               onClick={() => {
@@ -3148,7 +3316,8 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             </button>
           )}
         </>
-      ) : (
+      )}
+      {!showRtcStage && (
         <div
           style={
             fitMode === 'fill'
@@ -3671,15 +3840,23 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             autoPlay
             preload="auto"
             disablePictureInPicture
-            crossOrigin="anonymous"
             style={getDeckVideoStyle('live')}
             onLoadedMetadata={(e) => {
               const v = e.currentTarget;
               const ch = liveChannelRef.current;
+              const activeCardNow = ch.newsCardPlayout?.active
+                ? getActiveNewsCard(ch.newsCardPlayout).card
+                : null;
               const isNewsCam = Boolean(
-                ch.newsCardPlayout?.active &&
-                  resolveActiveNewsCardMedia(getActiveNewsCard(ch.newsCardPlayout).card).kind ===
-                    'camera'
+                activeCardNow &&
+                  (resolveActiveNewsCardMedia(activeCardNow).kind === 'camera' ||
+                    activeCardNow.cameraEnabled ||
+                    activeCardNow.template === 'video_camera_split_black' ||
+                    activeCardNow.template === 'camera_video_flash_black' ||
+                    (activeCardNow.template === 'custom_cg' &&
+                      activeCardNow.customCgTemplate?.layers?.some(
+                        (l) => l.visible !== false && l.type === 'camera'
+                      )))
               );
               restoreDisplayDeckAudio(v);
               if (
@@ -3695,10 +3872,19 @@ export const ExternalOutputWindow: React.FC<ExternalOutputWindowProps> = ({
             onCanPlay={(e) => {
               const v = e.currentTarget;
               const ch = liveChannelRef.current;
+              const activeCardNow = ch.newsCardPlayout?.active
+                ? getActiveNewsCard(ch.newsCardPlayout).card
+                : null;
               const isNewsCam = Boolean(
-                ch.newsCardPlayout?.active &&
-                  resolveActiveNewsCardMedia(getActiveNewsCard(ch.newsCardPlayout).card).kind ===
-                    'camera'
+                activeCardNow &&
+                  (resolveActiveNewsCardMedia(activeCardNow).kind === 'camera' ||
+                    activeCardNow.cameraEnabled ||
+                    activeCardNow.template === 'video_camera_split_black' ||
+                    activeCardNow.template === 'camera_video_flash_black' ||
+                    (activeCardNow.template === 'custom_cg' &&
+                      activeCardNow.customCgTemplate?.layers?.some(
+                        (l) => l.visible !== false && l.type === 'camera'
+                      )))
               );
               restoreDisplayDeckAudio(v);
               if (

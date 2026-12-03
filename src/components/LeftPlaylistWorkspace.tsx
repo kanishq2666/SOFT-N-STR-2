@@ -3591,6 +3591,7 @@ export const LeftPlaylistWorkspace: React.FC<LeftPlaylistWorkspaceProps> = ({
             if (onPrevNewsCard) onPrevNewsCard();
           }}
           onStartCameraCapture={onStartCameraCapture}
+          onUpdateLiveInput={onUpdateLiveInput}
           onSaveChannel={onSaveChannel}
         />
       )}

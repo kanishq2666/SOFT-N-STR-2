@@ -137,6 +137,7 @@ import {
   probePersistedUrlDuration,
 } from './utils/nativeWindowsPicker';
 import { liveSceneCompositor } from './services/liveSceneCompositor';
+import { createDefaultLiveSceneConfig } from './utils/liveSceneHelpers';
 
 const DAY_CODES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
@@ -513,10 +514,10 @@ function normalizePersistedChannel(rawCh: any, fallbackCh: TVChannel): TVChannel
             ? card.serverUrl || resolvePersistedUrl(card.videoUrl, card.videoFileName || card.title)
             : card.videoUrl,
           imageUrl: card.imageUrl?.startsWith('blob:')
-            ? resolvePersistedUrl(card.imageUrl, card.imageFileName || card.title)
+            ? card.imageServerUrl || resolvePersistedUrl(card.imageUrl, card.imageFileName || card.title)
             : card.imageUrl,
           secondaryMediaUrl: card.secondaryMediaUrl?.startsWith('blob:')
-            ? resolvePersistedUrl(card.secondaryMediaUrl, card.secondaryMediaFileName || card.title)
+            ? card.secondaryMediaServerUrl || resolvePersistedUrl(card.secondaryMediaUrl, card.secondaryMediaFileName || card.title)
             : card.secondaryMediaUrl,
           bgmUrl: card.bgmUrl?.startsWith('blob:')
             ? resolvePersistedUrl(card.bgmUrl, card.bgmFileName)
@@ -530,6 +531,19 @@ function normalizePersistedChannel(rawCh: any, fallbackCh: TVChannel): TVChannel
               ? resolvePersistedUrl(card.cg.logoUrl, 'news-card-logo')
               : card.cg?.logoUrl || '',
           },
+          customCgTemplate: card.customCgTemplate
+            ? {
+                ...card.customCgTemplate,
+                layers: Array.isArray(card.customCgTemplate.layers)
+                  ? card.customCgTemplate.layers.map((lyr) => ({
+                      ...lyr,
+                      mediaUrl: lyr.mediaUrl?.startsWith('blob:')
+                        ? lyr.serverUrl || resolvePersistedUrl(lyr.mediaUrl, lyr.name)
+                        : lyr.mediaUrl,
+                    }))
+                  : [],
+              }
+            : card.customCgTemplate,
           mediaPlaylist: Array.isArray(card.mediaPlaylist)
             ? card.mediaPlaylist.map((clip) => ({
                 ...clip,
@@ -3006,7 +3020,23 @@ function StudioPlayoutApp() {
         ? getActiveNewsCard(channel.newsCardPlayout).card
         : null;
     const needsNewsCardCamera = Boolean(
-      activeNewsCardNow && resolveActiveNewsCardMedia(activeNewsCardNow).kind === 'camera'
+      activeNewsCardNow &&
+        (resolveActiveNewsCardMedia(activeNewsCardNow).kind === 'camera' ||
+          activeNewsCardNow.cameraEnabled ||
+          activeNewsCardNow.template === 'video_camera_split_black' ||
+          activeNewsCardNow.template === 'camera_video_flash_black' ||
+          (activeNewsCardNow.template === 'custom_cg' &&
+            activeNewsCardNow.customCgTemplate?.layers?.some(
+              (l) => l.visible !== false && l.type === 'camera'
+            )))
+    );
+    const needsNewsCardChroma = Boolean(
+      needsNewsCardCamera &&
+        (activeNewsCardNow?.cameraUseChromaScene ||
+          (activeNewsCardNow?.template === 'custom_cg' &&
+            activeNewsCardNow.customCgTemplate?.layers?.some(
+              (l) => l.visible !== false && l.type === 'camera' && l.useChromaScene
+            )))
     );
 
     if ((!live?.active || live.sourceType === 'youtube') && !needsNewsCardCamera) {
@@ -3033,13 +3063,16 @@ function StudioPlayoutApp() {
       return;
     }
 
-    // Live OBS-style Multi-Layer Chroma Key & CG Scene Studio
-    if (!needsNewsCardCamera && live?.sourceType === 'scene') {
+    // Live OBS-style Multi-Layer Chroma Key & CG Scene Studio (either full Live Input OR News Card Chroma option)
+    if (needsNewsCardChroma || (!needsNewsCardCamera && live?.sourceType === 'scene')) {
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
-      liveSceneCompositor.setConfig(live.sceneConfig || null);
+      const fallbackDev = activeNewsCardNow?.cameraDeviceId || live?.cameraDeviceId;
+      liveSceneCompositor.setConfig(
+        live?.sceneConfig || createDefaultLiveSceneConfig(fallbackDev)
+      );
       const sceneStream = liveSceneCompositor.getStream();
       if (sceneStream) {
         cameraStreamRef.current = sceneStream;
@@ -3064,8 +3097,9 @@ function StudioPlayoutApp() {
         });
       }
       el.muted =
-        Boolean(live.muted) || shouldMuteStudioDeckElement(el, channel.transmission.audio);
-      el.volume = Math.max(0, Math.min(1, (live.volume ?? 100) / 100));
+        (needsNewsCardCamera ? Boolean(activeNewsCardNow?.videoMuted) : Boolean(live?.muted)) ||
+        shouldMuteStudioDeckElement(el, channel.transmission.audio);
+      el.volume = Math.max(0, Math.min(1, ((needsNewsCardCamera ? activeNewsCardNow?.videoVolume : live?.volume) ?? 100) / 100));
       el.play().catch(() => {
         el.muted = true;
         el.play().catch(() => {});
@@ -3553,7 +3587,17 @@ function StudioPlayoutApp() {
       const liveCamEl = liveVideoRef.current;
       const needsCamNow =
         (Boolean(chNow.liveInput?.active) && chNow.liveInput?.sourceType === 'camera') ||
-        (Boolean(ncp?.active) && resolvedMedia.kind === 'camera');
+        (Boolean(ncp?.active) &&
+          (resolvedMedia.kind === 'camera' ||
+            Boolean(activeCard?.cameraEnabled) ||
+            activeCard?.template === 'video_camera_split_black' ||
+            activeCard?.template === 'camera_video_flash_black' ||
+            (activeCard?.template === 'custom_cg' &&
+              Boolean(
+                activeCard?.customCgTemplate?.layers?.some(
+                  (l) => l.visible !== false && l.type === 'camera'
+                )
+              ))));
       const needsLiveStreamNow =
         Boolean(chNow.liveInput?.active) &&
         !ncp?.active &&

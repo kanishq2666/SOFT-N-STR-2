@@ -1,6 +1,8 @@
 import {
   NewsCardBgEffect,
   NewsCardCGStyle,
+  NewsCardCgLayer,
+  NewsCardCustomCgTemplate,
   NewsCardItem,
   NewsCardMediaClip,
   NewsCardPlayoutConfig,
@@ -8,7 +10,9 @@ import {
   NewsCardTemplateId,
   NewsCardTextEffect,
   NewsCardTextSlide,
+  NewsCardVectorPattern,
 } from '../types/playout';
+import { isImageUrl, swfEngine } from '../services/swfEngine';
 
 export interface NewsCardTemplateMeta {
   id: NewsCardTemplateId;
@@ -19,6 +23,863 @@ export interface NewsCardTemplateMeta {
   accentHex: string;
   supportsDualVisual?: boolean;
   supportsReporter?: boolean;
+  supportsCameraSplit?: boolean;
+}
+
+export interface NewsCardColorPreset {
+  id: string;
+  name: string;
+  bgColor1: string;
+  bgColor2: string;
+  cardBgColor: string;
+  cardTextColor: string;
+  cardBorderColor: string;
+  headerLeftBg: string;
+  headerLeftColor: string;
+  headerRightBg: string;
+  headerRightColor: string;
+  bottomBarBg: string;
+  bottomBarTextColor: string;
+  bottomBarLabelBg: string;
+  bottomBarLabelColor: string;
+  flashBoxBg: string;
+  flashBoxColor: string;
+}
+
+export const NEWS_CARD_6_COLOR_PRESETS: NewsCardColorPreset[] = [
+  {
+    id: 'black_white_world',
+    name: '1. Black & White World',
+    bgColor1: '#050507',
+    bgColor2: '#14141a',
+    cardBgColor: '#ffffff',
+    cardTextColor: '#09090b',
+    cardBorderColor: '#ffffff',
+    headerLeftBg: '#09090b',
+    headerLeftColor: '#ffffff',
+    headerRightBg: '#1f2937',
+    headerRightColor: '#facc15',
+    bottomBarBg: '#09090b',
+    bottomBarTextColor: '#ffffff',
+    bottomBarLabelBg: '#ffffff',
+    bottomBarLabelColor: '#09090b',
+    flashBoxBg: '#ffffff',
+    flashBoxColor: '#09090b',
+  },
+  {
+    id: 'black_gold_flash',
+    name: '2. Obsidian Black & Gold',
+    bgColor1: '#040508',
+    bgColor2: '#18181f',
+    cardBgColor: '#0b0c10',
+    cardTextColor: '#ffffff',
+    cardBorderColor: '#facc15',
+    headerLeftBg: '#09090b',
+    headerLeftColor: '#facc15',
+    headerRightBg: '#facc15',
+    headerRightColor: '#09090b',
+    bottomBarBg: '#09090b',
+    bottomBarTextColor: '#fef08a',
+    bottomBarLabelBg: '#eab308',
+    bottomBarLabelColor: '#09090b',
+    flashBoxBg: '#facc15',
+    flashBoxColor: '#09090b',
+  },
+  {
+    id: 'black_crimson_flash',
+    name: '3. Carbon Black & Crimson',
+    bgColor1: '#050507',
+    bgColor2: '#1a0609',
+    cardBgColor: '#0d0d12',
+    cardTextColor: '#ffffff',
+    cardBorderColor: '#ef4444',
+    headerLeftBg: '#111116',
+    headerLeftColor: '#ffffff',
+    headerRightBg: '#dc2626',
+    headerRightColor: '#ffffff',
+    bottomBarBg: '#09090b',
+    bottomBarTextColor: '#ffffff',
+    bottomBarLabelBg: '#dc2626',
+    bottomBarLabelColor: '#ffffff',
+    flashBoxBg: '#dc2626',
+    flashBoxColor: '#ffffff',
+  },
+  {
+    id: 'black_cyan_studio',
+    name: '4. Studio Black & Cyan',
+    bgColor1: '#04060a',
+    bgColor2: '#0f172a',
+    cardBgColor: '#080c14',
+    cardTextColor: '#f8fafc',
+    cardBorderColor: '#38bdf8',
+    headerLeftBg: '#090d16',
+    headerLeftColor: '#38bdf8',
+    headerRightBg: '#0284c7',
+    headerRightColor: '#ffffff',
+    bottomBarBg: '#05080f',
+    bottomBarTextColor: '#e0f2fe',
+    bottomBarLabelBg: '#0ea5e9',
+    bottomBarLabelColor: '#09090b',
+    flashBoxBg: '#38bdf8',
+    flashBoxColor: '#09090b',
+  },
+  {
+    id: 'crimson_breaking_flash',
+    name: '5. Crimson Flash & Yellow',
+    bgColor1: '#5c0303',
+    bgColor2: '#b91c1c',
+    cardBgColor: '#facc15',
+    cardTextColor: '#09090b',
+    cardBorderColor: '#ffffff',
+    headerLeftBg: '#b91c1c',
+    headerLeftColor: '#ffffff',
+    headerRightBg: '#facc15',
+    headerRightColor: '#09090b',
+    bottomBarBg: '#f8fafc',
+    bottomBarTextColor: '#09090b',
+    bottomBarLabelBg: '#991b1b',
+    bottomBarLabelColor: '#ffffff',
+    flashBoxBg: '#facc15',
+    flashBoxColor: '#09090b',
+  },
+  {
+    id: 'royal_navy_amber',
+    name: '6. Royal Navy & Amber',
+    bgColor1: '#060d24',
+    bgColor2: '#1e3a8a',
+    cardBgColor: '#0b132b',
+    cardTextColor: '#ffffff',
+    cardBorderColor: '#f59e0b',
+    headerLeftBg: '#1d4ed8',
+    headerLeftColor: '#ffffff',
+    headerRightBg: '#f59e0b',
+    headerRightColor: '#09090b',
+    bottomBarBg: '#090d1a',
+    bottomBarTextColor: '#ffffff',
+    bottomBarLabelBg: '#f59e0b',
+    bottomBarLabelColor: '#09090b',
+    flashBoxBg: '#f59e0b',
+    flashBoxColor: '#09090b',
+  },
+];
+
+export const NEWS_CARD_VECTOR_PATTERNS: Array<{
+  id: NewsCardVectorPattern;
+  label: string;
+}> = [
+  { id: 'none', label: 'Clean Gradient Only' },
+  { id: 'world_dots', label: 'World Map Vector Dots' },
+  { id: 'radar_rings', label: 'Broadcast Radar Rings' },
+  { id: 'cyber_hex', label: 'Cyber Hex Mesh' },
+  { id: 'speed_chevrons', label: 'Speed Chevrons >>>' },
+  { id: 'circuit_pulse', label: 'Digital Circuit Grid' },
+  { id: 'faceted_crystals', label: 'Faceted 3D Vector' },
+];
+
+export function createStarterCustomCgTemplates(
+  channelLogoUrl = ''
+): NewsCardCustomCgTemplate[] {
+  const nowIso = new Date().toISOString();
+  return [
+    {
+      id: 'cg_starter_world_black',
+      name: 'World Breaking Black (Video + Flash)',
+      category: 'Breaking News Split',
+      isDefault: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      width: 1920,
+      height: 1080,
+      backgroundColor: '#050507',
+      backgroundColor2: '#14151c',
+      vectorPattern: 'world_dots',
+      vectorAccentColor: '#facc15',
+      flashPaletteIndex: 1,
+      layers: [
+        {
+          id: 'lyr_wb_hdr_bg',
+          name: 'Top Header Plate',
+          type: 'shape',
+          shapeKind: 'rect',
+          x: 0,
+          y: 0,
+          w: 1920,
+          h: 112,
+          zIndex: 10,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#09090b',
+          fillColor2: '#18181b',
+          borderColor: '#facc15',
+          borderWidth: 2,
+          borderRadius: 0,
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_wb_hdr_l',
+          name: 'Header Left Tag',
+          type: 'text',
+          binding: 'headerLeft',
+          text: 'BREAKING NEWS',
+          x: 42,
+          y: 16,
+          w: 440,
+          h: 80,
+          zIndex: 20,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#dc2626',
+          fillColor2: '#991b1b',
+          textColor: '#ffffff',
+          fontFamily: 'Montserrat, Arial, sans-serif',
+          fontSize: 40,
+          fontBold: true,
+          textAlign: 'center',
+          textCase: 'upper',
+          borderRadius: 8,
+          shadowEnabled: true,
+          inEffect: 'slide_left',
+        },
+        {
+          id: 'lyr_wb_hdr_r',
+          name: 'Channel World Header',
+          type: 'text',
+          binding: 'headerRight',
+          text: 'NEWS CHANNEL WORLD',
+          x: 504,
+          y: 16,
+          w: 1120,
+          h: 80,
+          zIndex: 20,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: 'transparent',
+          textColor: '#facc15',
+          fontFamily: 'Montserrat, Arial, sans-serif',
+          fontSize: 42,
+          fontBold: true,
+          textAlign: 'left',
+          textCase: 'upper',
+        },
+        {
+          id: 'lyr_wb_logo',
+          name: 'Station Logo',
+          type: 'logo',
+          mediaUrl: channelLogoUrl,
+          x: 1660,
+          y: 14,
+          w: 224,
+          h: 84,
+          zIndex: 30,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#ffffff',
+          borderRadius: 8,
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_wb_flash',
+          name: 'Breaking Flash Box',
+          type: 'flash_box',
+          binding: 'flash',
+          text: 'BREAKING FLASH',
+          x: 48,
+          y: 148,
+          w: 880,
+          h: 92,
+          zIndex: 25,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#facc15',
+          fillColor2: '#eab308',
+          textColor: '#09090b',
+          borderColor: '#ffffff',
+          borderWidth: 3,
+          borderRadius: 10,
+          fontFamily: 'Montserrat, Arial, sans-serif',
+          fontSize: 42,
+          fontBold: true,
+          textAlign: 'center',
+          textCase: 'upper',
+          shadowEnabled: true,
+          flashAnimated: true,
+          inEffect: 'flash_pulse',
+        },
+        {
+          id: 'lyr_wb_headline',
+          name: 'Breaking Headline Box',
+          type: 'breaking_headline',
+          binding: 'headline',
+          text: 'Put your Breaking news text here...',
+          x: 48,
+          y: 262,
+          w: 880,
+          h: 650,
+          zIndex: 22,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#0a0b10',
+          fillColor2: '#151822',
+          textColor: '#ffffff',
+          borderColor: '#facc15',
+          borderWidth: 4,
+          borderRadius: 14,
+          fontFamily: 'Noto Sans Tamil, Montserrat, Arial, sans-serif',
+          fontSize: 52,
+          fontBold: true,
+          lineHeight: 1.4,
+          textAlign: 'center',
+          shadowEnabled: true,
+          inEffect: 'zoom',
+        },
+        {
+          id: 'lyr_wb_video',
+          name: 'Primary Video / Photo Box',
+          type: 'video',
+          x: 956,
+          y: 148,
+          w: 916,
+          h: 764,
+          zIndex: 20,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#04060a',
+          borderColor: '#facc15',
+          borderWidth: 4,
+          borderRadius: 14,
+          mediaFitMode: 'cover',
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_wb_loc',
+          name: 'Location Stamp',
+          type: 'location',
+          binding: 'location',
+          text: 'Salem',
+          x: 980,
+          y: 170,
+          w: 220,
+          h: 48,
+          zIndex: 35,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#dc2626',
+          textColor: '#ffffff',
+          fontSize: 24,
+          fontBold: true,
+          borderRadius: 6,
+        },
+        {
+          id: 'lyr_wb_ticker',
+          name: 'Bottom News Ticker',
+          type: 'ticker',
+          binding: 'ticker',
+          text: 'NEWS CHANNEL WORLD • BREAKING UPDATES • STAY TUNED',
+          x: 0,
+          y: 984,
+          w: 1680,
+          h: 96,
+          zIndex: 40,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#09090b',
+          textColor: '#ffffff',
+          borderColor: '#facc15',
+          borderWidth: 2,
+          fontSize: 36,
+          fontBold: true,
+          tickerSpeed: 3.2,
+          tickerDirection: 'left',
+        },
+        {
+          id: 'lyr_wb_clock',
+          name: 'Broadcast Clock',
+          type: 'clock',
+          x: 1680,
+          y: 984,
+          w: 240,
+          h: 96,
+          zIndex: 45,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#facc15',
+          textColor: '#09090b',
+          fontSize: 34,
+          fontBold: true,
+          clockFormat: 'hh:mm AM',
+        },
+      ],
+    },
+    {
+      id: 'cg_starter_cam_video_split',
+      name: 'Camera + Video Split CG (Black)',
+      category: 'Camera + Video Split',
+      isDefault: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      width: 1920,
+      height: 1080,
+      backgroundColor: '#040406',
+      backgroundColor2: '#11131a',
+      vectorPattern: 'circuit_pulse',
+      vectorAccentColor: '#38bdf8',
+      flashPaletteIndex: 3,
+      layers: [
+        {
+          id: 'lyr_cs_hdr',
+          name: 'Top News World Banner',
+          type: 'text',
+          binding: 'headerLeft',
+          text: 'NEWS CHANNEL WORLD — LIVE DUAL FEED',
+          x: 36,
+          y: 22,
+          w: 1580,
+          h: 76,
+          zIndex: 15,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#09090b',
+          fillColor2: '#161b26',
+          textColor: '#ffffff',
+          borderColor: '#38bdf8',
+          borderWidth: 2,
+          borderRadius: 10,
+          fontSize: 38,
+          fontBold: true,
+          textAlign: 'left',
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_cs_logo',
+          name: 'Logo Badge',
+          type: 'logo',
+          mediaUrl: channelLogoUrl,
+          x: 1644,
+          y: 18,
+          w: 240,
+          h: 84,
+          zIndex: 30,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#ffffff',
+          borderRadius: 10,
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_cs_vid',
+          name: 'Left Video / Photo Box',
+          type: 'video',
+          x: 36,
+          y: 120,
+          w: 906,
+          h: 640,
+          zIndex: 18,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#05070b',
+          borderColor: '#38bdf8',
+          borderWidth: 4,
+          borderRadius: 12,
+          mediaFitMode: 'cover',
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_cs_cam',
+          name: 'Right Live Camera (Chroma Option)',
+          type: 'camera',
+          useChromaScene: false,
+          x: 978,
+          y: 120,
+          w: 906,
+          h: 640,
+          zIndex: 18,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#05070b',
+          borderColor: '#facc15',
+          borderWidth: 4,
+          borderRadius: 12,
+          mediaFitMode: 'cover',
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_cs_flash',
+          name: 'Flash Tag',
+          type: 'flash_box',
+          binding: 'flash',
+          text: 'LIVE CAM',
+          x: 36,
+          y: 786,
+          w: 280,
+          h: 164,
+          zIndex: 25,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#dc2626',
+          textColor: '#ffffff',
+          borderColor: '#ffffff',
+          borderWidth: 3,
+          borderRadius: 10,
+          fontSize: 38,
+          fontBold: true,
+          textAlign: 'center',
+          flashAnimated: true,
+          inEffect: 'flash_pulse',
+        },
+        {
+          id: 'lyr_cs_headline',
+          name: 'Breaking Lower Headline',
+          type: 'breaking_headline',
+          binding: 'headline',
+          text: 'LIVE VIDEO & CAMERA SPLIT REPORT',
+          x: 334,
+          y: 786,
+          w: 1550,
+          h: 164,
+          zIndex: 24,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#0a0d16',
+          textColor: '#ffffff',
+          borderColor: '#38bdf8',
+          borderWidth: 3,
+          borderRadius: 10,
+          fontSize: 44,
+          fontBold: true,
+          lineHeight: 1.3,
+          textAlign: 'left',
+        },
+        {
+          id: 'lyr_cs_ticker',
+          name: 'Bottom Ticker Scroll',
+          type: 'ticker',
+          binding: 'ticker',
+          text: 'NEWS CHANNEL WORLD • LIVE CAMERA + VISUAL REPORT • STAY TUNED',
+          x: 0,
+          y: 984,
+          w: 1680,
+          h: 96,
+          zIndex: 40,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#09090b',
+          textColor: '#e0f2fe',
+          borderColor: '#0ea5e9',
+          borderWidth: 2,
+          fontSize: 36,
+          fontBold: true,
+          tickerSpeed: 3.0,
+          tickerDirection: 'left',
+        },
+        {
+          id: 'lyr_cs_clock',
+          name: 'Live Clock',
+          type: 'clock',
+          x: 1680,
+          y: 984,
+          w: 240,
+          h: 96,
+          zIndex: 45,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#0284c7',
+          textColor: '#ffffff',
+          fontSize: 34,
+          fontBold: true,
+          clockFormat: 'hh:mm AM',
+        },
+      ],
+    },
+    {
+      id: 'cg_starter_flash_plate',
+      name: 'Flash Headline Plate (Faceted Black)',
+      category: 'Full Flash Plate',
+      isDefault: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      width: 1920,
+      height: 1080,
+      backgroundColor: '#050507',
+      backgroundColor2: '#1a0609',
+      vectorPattern: 'faceted_crystals',
+      vectorAccentColor: '#ef4444',
+      flashPaletteIndex: 2,
+      layers: [
+        {
+          id: 'lyr_fp_flash',
+          name: 'BREAKING FLASH Header',
+          type: 'flash_box',
+          binding: 'flash',
+          text: 'BREAKING NEWS',
+          x: 64,
+          y: 44,
+          w: 1480,
+          h: 120,
+          zIndex: 20,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#dc2626',
+          fillColor2: '#991b1b',
+          textColor: '#ffffff',
+          borderColor: '#facc15',
+          borderWidth: 4,
+          borderRadius: 12,
+          fontSize: 66,
+          fontBold: true,
+          textAlign: 'center',
+          textCase: 'upper',
+          shadowEnabled: true,
+          flashAnimated: true,
+          inEffect: 'flash_pulse',
+        },
+        {
+          id: 'lyr_fp_logo',
+          name: 'Channel Logo',
+          type: 'logo',
+          mediaUrl: channelLogoUrl,
+          x: 1580,
+          y: 40,
+          w: 276,
+          h: 128,
+          zIndex: 30,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#ffffff',
+          borderRadius: 12,
+          shadowEnabled: true,
+        },
+        {
+          id: 'lyr_fp_headline',
+          name: 'Center Breaking Plate',
+          type: 'breaking_headline',
+          binding: 'headline',
+          text: 'Put your Breaking news text here...',
+          x: 64,
+          y: 206,
+          w: 1792,
+          h: 720,
+          zIndex: 18,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#0d0d12',
+          fillColor2: '#18181f',
+          textColor: '#ffffff',
+          borderColor: '#ef4444',
+          borderWidth: 5,
+          borderRadius: 18,
+          fontSize: 68,
+          fontBold: true,
+          lineHeight: 1.4,
+          textAlign: 'center',
+          shadowEnabled: true,
+          inEffect: 'zoom',
+        },
+        {
+          id: 'lyr_fp_loc',
+          name: 'Location Stamp',
+          type: 'location',
+          binding: 'location',
+          text: 'Salem',
+          x: 84,
+          y: 224,
+          w: 230,
+          h: 50,
+          zIndex: 35,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#dc2626',
+          textColor: '#ffffff',
+          fontSize: 26,
+          fontBold: true,
+          borderRadius: 6,
+        },
+        {
+          id: 'lyr_fp_ticker',
+          name: 'Bottom Breaking Ticker',
+          type: 'ticker',
+          binding: 'ticker',
+          text: 'NEWS CHANNEL WORLD • BREAKING FLASH BULLETIN • STAY TUNED',
+          x: 0,
+          y: 984,
+          w: 1680,
+          h: 96,
+          zIndex: 40,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#09090b',
+          textColor: '#ffffff',
+          borderColor: '#dc2626',
+          borderWidth: 2,
+          fontSize: 36,
+          fontBold: true,
+          tickerSpeed: 3.0,
+          tickerDirection: 'left',
+        },
+        {
+          id: 'lyr_fp_clock',
+          name: 'Live Clock',
+          type: 'clock',
+          x: 1680,
+          y: 984,
+          w: 240,
+          h: 96,
+          zIndex: 45,
+          opacity: 1,
+          visible: true,
+          locked: false,
+          fillColor: '#dc2626',
+          textColor: '#ffffff',
+          fontSize: 34,
+          fontBold: true,
+          clockFormat: 'hh:mm AM',
+        },
+      ],
+    },
+  ];
+}
+
+export const NEWS_CG_TEMPLATES_STORAGE_KEY = 'ashoka_saved_news_cg_templates_v1';
+
+export function loadLocalSavedNewsCgTemplates(): NewsCardCustomCgTemplate[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(NEWS_CG_TEMPLATES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((t) => t && typeof t === 'object' && typeof t.name === 'string' && Array.isArray(t.layers))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalSavedNewsCgTemplates(list: NewsCardCustomCgTemplate[]) {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      NEWS_CG_TEMPLATES_STORAGE_KEY,
+      JSON.stringify(list.slice(0, 80))
+    );
+  } catch {}
+}
+
+export function mergeNewsCgTemplateLists(
+  primary: NewsCardCustomCgTemplate[],
+  secondary: NewsCardCustomCgTemplate[] = [],
+  starters: NewsCardCustomCgTemplate[] = []
+): NewsCardCustomCgTemplate[] {
+  const byId = new Map<string, NewsCardCustomCgTemplate>();
+  const upsert = (tpl: NewsCardCustomCgTemplate) => {
+    if (!tpl || !tpl.id || !Array.isArray(tpl.layers)) return;
+    const prev = byId.get(tpl.id);
+    if (!prev) {
+      byId.set(tpl.id, tpl);
+      return;
+    }
+    const prevTs = Date.parse(prev.updatedAt || prev.createdAt || '') || 0;
+    const nextTs = Date.parse(tpl.updatedAt || tpl.createdAt || '') || 0;
+    if (nextTs >= prevTs) {
+      byId.set(tpl.id, tpl);
+    }
+  };
+  secondary.forEach(upsert);
+  primary.forEach(upsert);
+  if (byId.size === 0) {
+    starters.forEach(upsert);
+  }
+  return Array.from(byId.values()).slice(0, 80);
+}
+
+export function exportNewsCgTemplateJson(tpl: NewsCardCustomCgTemplate): string {
+  return JSON.stringify(
+    {
+      format: 'ashoka-news-cg-v1',
+      exportedAt: new Date().toISOString(),
+      template: {
+        ...tpl,
+        isDefault: false,
+      },
+    },
+    null,
+    2
+  );
+}
+
+export function normalizeImportedNewsCgTemplate(
+  rawInput: unknown
+): NewsCardCustomCgTemplate | null {
+  if (!rawInput || typeof rawInput !== 'object') return null;
+  const obj = rawInput as Record<string, any>;
+  const candidate =
+    obj.template && typeof obj.template === 'object'
+      ? (obj.template as Record<string, any>)
+      : obj;
+  if (!Array.isArray(candidate.layers)) return null;
+
+  const nowIso = new Date().toISOString();
+  const baseName = String(candidate.name || 'Imported News CG').trim() || 'Imported News CG';
+  const safeId =
+    String(candidate.id || '').trim() ||
+    `cg_imp_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+
+  const cleanLayers: NewsCardCgLayer[] = candidate.layers
+    .filter((l: any) => l && typeof l === 'object' && typeof l.type === 'string')
+    .map((l: any, idx: number) => ({
+      ...l,
+      id: String(l.id || `lyr_${Date.now()}_${idx}`),
+      name: String(l.name || `Layer ${idx + 1}`),
+      x: Number.isFinite(Number(l.x)) ? Number(l.x) : 120,
+      y: Number.isFinite(Number(l.y)) ? Number(l.y) : 120,
+      w: Math.max(20, Number.isFinite(Number(l.w)) ? Number(l.w) : 480),
+      h: Math.max(16, Number.isFinite(Number(l.h)) ? Number(l.h) : 160),
+      zIndex: Number.isFinite(Number(l.zIndex)) ? Number(l.zIndex) : (idx + 1) * 5,
+      opacity:
+        typeof l.opacity === 'number' && Number.isFinite(l.opacity)
+          ? Math.max(0, Math.min(1, l.opacity))
+          : 1,
+      visible: l.visible !== false,
+    }));
+
+  if (cleanLayers.length === 0) return null;
+
+  return {
+    ...(candidate as NewsCardCustomCgTemplate),
+    id: safeId,
+    name: baseName,
+    category: String(candidate.category || 'Imported'),
+    isDefault: false,
+    createdAt: String(candidate.createdAt || nowIso),
+    updatedAt: nowIso,
+    width: 1920,
+    height: 1080,
+    backgroundColor: String(candidate.backgroundColor || '#050507'),
+    backgroundColor2: String(candidate.backgroundColor2 || '#13151d'),
+    layers: cleanLayers,
+  };
 }
 
 export const NEWS_CARD_TEMPLATES: NewsCardTemplateMeta[] = [
@@ -49,25 +910,55 @@ export const NEWS_CARD_TEMPLATES: NewsCardTemplateMeta[] = [
   },
   {
     id: 'polimer_white',
-    name: 'White Flash + JUST NOW',
-    shortLabel: 'White Flash',
-    description: 'Top crimson headline, Left dual visual + reporter card, Right glossy white breaking card & JUST NOW bar',
+    name: 'White Flash + WORLD',
+    shortLabel: 'Black & White',
+    description: 'Black theme top bar, Left dual visual/camera + reporter card, Right white breaking card & NEWS CHANNEL WORLD bar',
     defaultSource: 'video',
-    accentHex: '#b91c1c',
+    accentHex: '#ffffff',
     supportsDualVisual: true,
     supportsReporter: true,
   },
   {
     id: 'polimer_red',
     name: 'Crimson Flash + Reporter',
-    shortLabel: 'Crimson Flash',
-    description: 'Top white BREAKING NEWS bar, Left dual visual + reporter tag, Right glowing crimson breaking text box',
+    shortLabel: 'Obsidian Flash',
+    description: 'Black theme breaking header, Left dual visual/camera + reporter tag, Right glowing dark breaking card',
     defaultSource: 'video',
-    accentHex: '#991b1b',
+    accentHex: '#facc15',
     supportsDualVisual: true,
     supportsReporter: true,
   },
   // Page 2 (Templates 6–10)
+  {
+    id: 'video_camera_split_black',
+    name: 'Video + Camera Split (Black)',
+    shortLabel: 'Video+Cam Black',
+    description: 'Animated Black Vector BG: Left Video/Photo box + Right Live Camera/Chroma Studio box + bottom news scroll',
+    defaultSource: 'video',
+    accentHex: '#facc15',
+    supportsDualVisual: true,
+    supportsCameraSplit: true,
+  },
+  {
+    id: 'camera_video_flash_black',
+    name: 'Camera + Video Flash (Black)',
+    shortLabel: 'Cam+Flash Black',
+    description: 'Animated Black Vector BG: Left Live Camera/Chroma + Right Video/Photo + Breaking Flash Box + bottom scroll',
+    defaultSource: 'video',
+    accentHex: '#ef4444',
+    supportsDualVisual: true,
+    supportsCameraSplit: true,
+  },
+  {
+    id: 'custom_cg',
+    name: 'Custom CG Maker Template',
+    shortLabel: 'Custom CG',
+    description: 'Multi-layer broadcast CG template built in CG Maker Studio with live News Playout Inputs',
+    defaultSource: 'video',
+    accentHex: '#38bdf8',
+    supportsDualVisual: true,
+    supportsCameraSplit: true,
+  },
   {
     id: 'sun_split',
     name: 'Gold Split Breaking',
@@ -250,8 +1141,13 @@ export function createDefaultNewsCardCG(
     videoSplitRatio: 46,
     reporterName: 'சேலம் செய்தியாளர்',
     reporterPhotoUrl: '',
-    brandFooterText: 'LIVE BREAKING NEWS',
-    justNowLabel: 'JUST NOW',
+    brandFooterText: 'NEWS CHANNEL WORLD',
+    justNowLabel: 'NEWS CHANNEL WORLD',
+    vectorPattern: 'none',
+    flashPaletteIndex: 0,
+    flashBoxText: 'BREAKING FLASH',
+    flashBoxBg: '#facc15',
+    flashBoxColor: '#09090b',
   };
 
   if (safeTpl === 'news_headline') {
@@ -314,24 +1210,31 @@ export function createDefaultNewsCardCG(
     return {
       ...baseCommon,
       headerLeftText: 'சேலம் முக்கிய செய்தி',
-      headerRightText: 'JUST NOW',
-      headerLeftBg: '#8b0000',
+      headerRightText: 'NEWS CHANNEL WORLD',
+      headerLeftBg: '#09090b',
       headerLeftColor: '#ffffff',
-      headerRightBg: '#b91c1c',
-      headerRightColor: '#ffffff',
-      bgColor1: '#7c0707',
-      bgColor2: '#b91c1c',
-      bgEffect: 'glitter_sparkle',
+      headerRightBg: '#18181b',
+      headerRightColor: '#facc15',
+      bgColor1: '#050507',
+      bgColor2: '#141418',
+      bgEffect: 'world_dots_pulse',
+      vectorPattern: 'world_dots',
       textEffect: 'slide_up',
-      cardBgColor: '#f8fafc',
-      cardTextColor: '#5c0606',
-      cardBorderColor: '#e2e8f0',
+      cardBgColor: '#ffffff',
+      cardTextColor: '#09090b',
+      cardBorderColor: '#facc15',
       cardRadius: 8,
       fontSize: 48,
       showLocation: true,
       locationText: 'Salem',
+      locationBgColor: '#18181b',
       showBottomBar: false,
-      justNowLabel: 'JUST NOW',
+      bottomBarBg: '#09090b',
+      bottomBarTextColor: '#ffffff',
+      bottomBarLabelBg: '#18181b',
+      bottomBarLabelColor: '#ffffff',
+      justNowLabel: 'NEWS CHANNEL WORLD',
+      brandFooterText: 'NEWS CHANNEL WORLD',
       reporterName: 'செய்தியாளர், சேலம்',
       videoSplitRatio: 50,
     };
@@ -342,24 +1245,128 @@ export function createDefaultNewsCardCG(
       ...baseCommon,
       headerLeftText: 'BREAKING NEWS',
       headerRightText: 'சேலம் முக்கிய செய்திகள் உடனுக்குடன்',
-      headerLeftBg: '#f1f5f9',
-      headerLeftColor: '#b91c1c',
-      headerRightBg: '#8b0000',
+      headerLeftBg: '#09090b',
+      headerLeftColor: '#ffffff',
+      headerRightBg: '#18181b',
       headerRightColor: '#ffffff',
-      bgColor1: '#5e0404',
-      bgColor2: '#991b1b',
-      bgEffect: 'fire_embers',
+      bgColor1: '#050507',
+      bgColor2: '#121318',
+      bgEffect: 'studio_beams',
+      vectorPattern: 'faceted_crystals',
       textEffect: 'glitter_shine',
-      cardBgColor: '#7f0606',
+      cardBgColor: '#0a0a0d',
       cardTextColor: '#ffffff',
-      cardBorderColor: '#f97316',
+      cardBorderColor: '#facc15',
       cardRadius: 8,
       fontSize: 48,
       showLocation: true,
       locationText: 'Salem',
+      locationBgColor: '#18181b',
       showBottomBar: false,
+      bottomBarBg: '#09090b',
+      bottomBarTextColor: '#ffffff',
+      bottomBarLabelBg: '#18181b',
+      bottomBarLabelColor: '#facc15',
+      justNowLabel: 'NEWS CHANNEL WORLD',
       reporterName: 'செய்தியாளர், சேலம்',
       videoSplitRatio: 50,
+    };
+  }
+
+  if (safeTpl === 'video_camera_split_black') {
+    return {
+      ...baseCommon,
+      headerLeftText: 'NEWS CHANNEL WORLD',
+      headerRightText: 'LIVE SPLIT',
+      headerLeftBg: '#09090b',
+      headerLeftColor: '#ffffff',
+      headerRightBg: '#facc15',
+      headerRightColor: '#09090b',
+      bgColor1: '#040406',
+      bgColor2: '#13141a',
+      bgEffect: 'world_dots_pulse',
+      vectorPattern: 'circuit_pulse',
+      textEffect: 'slide_left',
+      cardBgColor: '#090b10',
+      cardTextColor: '#ffffff',
+      cardBorderColor: '#facc15',
+      cardRadius: 12,
+      fontSize: 40,
+      showLocation: true,
+      locationText: 'Salem',
+      locationBgColor: '#09090b',
+      showLiveBadge: true,
+      liveBadgeText: 'LIVE CAM',
+      showBottomBar: true,
+      bottomBarLabel: 'WORLD NEWS',
+      bottomBarBg: '#09090b',
+      bottomBarTextColor: '#ffffff',
+      bottomBarLabelBg: '#facc15',
+      bottomBarLabelColor: '#09090b',
+      showClockInBar: true,
+      videoSplitRatio: 50,
+    };
+  }
+
+  if (safeTpl === 'camera_video_flash_black') {
+    return {
+      ...baseCommon,
+      headerLeftText: 'BREAKING',
+      headerRightText: 'NEWS CHANNEL WORLD',
+      headerLeftBg: '#dc2626',
+      headerLeftColor: '#ffffff',
+      headerRightBg: '#09090b',
+      headerRightColor: '#ffffff',
+      bgColor1: '#040406',
+      bgColor2: '#14151d',
+      bgEffect: 'studio_beams',
+      vectorPattern: 'radar_rings',
+      textEffect: 'zoom_pop',
+      cardBgColor: '#0b0c12',
+      cardTextColor: '#ffffff',
+      cardBorderColor: '#ef4444',
+      cardRadius: 12,
+      fontSize: 42,
+      flashBoxText: 'BREAKING FLASH',
+      flashBoxBg: '#facc15',
+      flashBoxColor: '#09090b',
+      showLocation: true,
+      locationText: 'Salem',
+      locationBgColor: '#dc2626',
+      showLiveBadge: true,
+      liveBadgeText: 'LIVE CAM',
+      showBottomBar: true,
+      bottomBarLabel: 'FLASH NEWS',
+      bottomBarBg: '#09090b',
+      bottomBarTextColor: '#ffffff',
+      bottomBarLabelBg: '#dc2626',
+      bottomBarLabelColor: '#ffffff',
+      showClockInBar: true,
+      videoSplitRatio: 52,
+    };
+  }
+
+  if (safeTpl === 'custom_cg') {
+    return {
+      ...baseCommon,
+      headerLeftText: 'NEWS CHANNEL WORLD',
+      headerRightText: 'LIVE',
+      headerLeftBg: '#09090b',
+      headerLeftColor: '#ffffff',
+      headerRightBg: '#facc15',
+      headerRightColor: '#09090b',
+      bgColor1: '#050507',
+      bgColor2: '#14151c',
+      vectorPattern: 'world_dots',
+      cardBgColor: '#0a0b10',
+      cardTextColor: '#ffffff',
+      cardBorderColor: '#facc15',
+      bottomBarBg: '#09090b',
+      bottomBarTextColor: '#ffffff',
+      bottomBarLabelBg: '#facc15',
+      bottomBarLabelColor: '#09090b',
+      showClockInBar: true,
+      showBottomBar: true,
     };
   }
 
@@ -648,32 +1655,42 @@ export function createDefaultNewsCard(
           ? 'சேலம் மாவட்டத்தில் இன்று\nமுக்கிய அறிவிப்பு வெளியீடு —\nநேரலை விவரம்'
           : safeTpl === 'polimer_red'
             ? 'சேலத்தில் முக்கிய திருப்பம்!\nஅதிகாரப்பூர்வ அறிவிப்பு\nவெளியானது'
-            : safeTpl === 'sun_split'
-              ? 'சேலம் முக்கிய செய்திகள் —\nமக்களுக்கான புதிய அறிவிப்பு\nவெளியானது'
-              : safeTpl === 'sun_dual_video'
-                ? 'சேலத்தில் முக்கிய நிகழ்வு — நேரலை காட்சிகள்'
-                : safeTpl === 'prime_blue_flash'
-                  ? 'PRIME BREAKING UPDATE\nSALEM LIVE SPECIAL REPORT'
-                  : safeTpl === 'royal_gold_report'
-                    ? 'SPECIAL REPORT — SALEM\nEXCLUSIVE BROADCAST COVERAGE'
-                    : safeTpl === 'studio_3d_plate'
-                      ? 'சேலத்தில் முக்கிய செய்தி\nநேரலை அறிவிப்பு வெளியானது'
-                      : safeTpl === 'arrow_flash_plate'
-                        ? 'சேலம்: முக்கிய செய்தி\nஉடனடி நேரலை அறிவிப்பு'
-                        : safeTpl === 'crystal_bevel_breaking'
-                          ? 'சேலத்தில் முக்கிய அறிவிப்பு\nஉடனடி செய்தி வெளியீடு'
-                          : 'Breaking Headline News Update — Salem Live Report';
+            : safeTpl === 'video_camera_split_black'
+              ? 'VIDEO + LIVE CAMERA SPLIT\nNEWS CHANNEL WORLD LIVE UPDATE'
+              : safeTpl === 'camera_video_flash_black'
+                ? 'LIVE CAMERA + BREAKING FLASH\nNEWS CHANNEL WORLD REPORT'
+                : safeTpl === 'custom_cg'
+                  ? 'BREAKING NEWS UPDATE\nNEWS CHANNEL WORLD LIVE'
+                  : safeTpl === 'sun_split'
+                    ? 'சேலம் முக்கிய செய்திகள் —\nமக்களுக்கான புதிய அறிவிப்பு\nவெளியானது'
+                    : safeTpl === 'sun_dual_video'
+                      ? 'சேலத்தில் முக்கிய நிகழ்வு — நேரலை காட்சிகள்'
+                      : safeTpl === 'prime_blue_flash'
+                        ? 'PRIME BREAKING UPDATE\nSALEM LIVE SPECIAL REPORT'
+                        : safeTpl === 'royal_gold_report'
+                          ? 'SPECIAL REPORT — SALEM\nEXCLUSIVE BROADCAST COVERAGE'
+                          : safeTpl === 'studio_3d_plate'
+                            ? 'சேலத்தில் முக்கிய செய்தி\nநேரலை அறிவிப்பு வெளியானது'
+                            : safeTpl === 'arrow_flash_plate'
+                              ? 'சேலம்: முக்கிய செய்தி\nஉடனடி நேரலை அறிவிப்பு'
+                              : safeTpl === 'crystal_bevel_breaking'
+                                ? 'சேலத்தில் முக்கிய அறிவிப்பு\nஉடனடி செய்தி வெளியீடு'
+                                : 'Breaking Headline News Update — Salem Live Report';
 
   const defaultSubHeadline =
     safeTpl === 'polimer_white'
       ? 'சேலம் முக்கிய செய்தி — உடனடி விசாரணை மற்றும் நேரலை தகவல்'
       : safeTpl === 'polimer_red'
         ? 'அன்று ஒருமுறை மட்டும் நிபந்தனையுடன் அனுமதி — முக்கிய செய்தி'
-        : safeTpl === 'sun_split'
-          ? 'சேலத்தில் முக்கிய நிகழ்வு — நேரலை செய்தி'
-          : safeTpl === 'sun_dual_video'
-            ? 'சேலத்தில் நடைபெற்ற முக்கிய நிகழ்வு — இரு கோண நேரலை காட்சிகள்'
-            : '';
+        : safeTpl === 'video_camera_split_black'
+          ? 'LIVE STUDIO CAMERA & VIDEO REPORT — NEWS CHANNEL WORLD'
+          : safeTpl === 'camera_video_flash_black'
+            ? 'BREAKING FLASH BULLETIN — LIVE CAMERA + VISUAL FEED'
+            : safeTpl === 'sun_split'
+              ? 'சேலத்தில் முக்கிய நிகழ்வு — நேரலை செய்தி'
+              : safeTpl === 'sun_dual_video'
+                ? 'சேலத்தில் நடைபெற்ற முக்கிய நிகழ்வு — இரு கோண நேரலை காட்சிகள்'
+                : '';
 
   const defaultTitle = tplMeta?.name || 'Full Breaking News Card';
   const baseCg = createDefaultNewsCardCG(safeTpl, channelLogoUrl);
@@ -682,6 +1699,7 @@ export function createDefaultNewsCard(
     ...(overrides.cg || {}),
     locationText: overrides.cg?.locationText || baseCg.locationText || 'Salem',
     bgEffect: overrides.cg?.bgEffect || baseCg.bgEffect || 'glitter_sparkle',
+    vectorPattern: overrides.cg?.vectorPattern || baseCg.vectorPattern || 'none',
     textEffect: overrides.cg?.textEffect || baseCg.textEffect || 'glitter_shine',
     glitterIntensity:
       typeof overrides.cg?.glitterIntensity === 'number'
@@ -718,6 +1736,15 @@ export function createDefaultNewsCard(
       typeof overrides.cg?.showLogoBadge === 'boolean'
         ? overrides.cg.showLogoBadge
         : baseCg.showLogoBadge !== false,
+    justNowLabel: overrides.cg?.justNowLabel ?? baseCg.justNowLabel ?? 'NEWS CHANNEL WORLD',
+    brandFooterText: overrides.cg?.brandFooterText ?? baseCg.brandFooterText ?? 'NEWS CHANNEL WORLD',
+    flashPaletteIndex:
+      typeof overrides.cg?.flashPaletteIndex === 'number'
+        ? overrides.cg.flashPaletteIndex
+        : baseCg.flashPaletteIndex ?? 0,
+    flashBoxText: overrides.cg?.flashBoxText ?? baseCg.flashBoxText ?? 'BREAKING FLASH',
+    flashBoxBg: overrides.cg?.flashBoxBg || baseCg.flashBoxBg || '#facc15',
+    flashBoxColor: overrides.cg?.flashBoxColor || baseCg.flashBoxColor || '#09090b',
   };
 
   const cleanPlaylist: NewsCardMediaClip[] = Array.isArray(overrides.mediaPlaylist)
@@ -727,6 +1754,9 @@ export function createDefaultNewsCard(
   const cleanSlides: NewsCardTextSlide[] = Array.isArray(overrides.textSlides)
     ? overrides.textSlides.filter((s) => s && typeof s.headlineText === 'string')
     : [];
+
+  const autoCamSplit =
+    safeTpl === 'video_camera_split_black' || safeTpl === 'camera_video_flash_black';
 
   return {
     id,
@@ -746,8 +1776,10 @@ export function createDefaultNewsCard(
     videoFileName: overrides.videoFileName || '',
     vaultId: overrides.vaultId || '',
     imageUrl: overrides.imageUrl || '',
+    imageServerUrl: overrides.imageServerUrl || '',
     imageFileName: overrides.imageFileName || '',
     secondaryMediaUrl: overrides.secondaryMediaUrl || '',
+    secondaryMediaServerUrl: overrides.secondaryMediaServerUrl || '',
     secondaryMediaFileName: overrides.secondaryMediaFileName || '',
     secondaryMediaType: overrides.secondaryMediaType || 'image',
     mediaPlaylist: cleanPlaylist,
@@ -761,6 +1793,13 @@ export function createDefaultNewsCard(
         ? overrides.slideIntervalSec
         : 6,
     cameraDeviceId: overrides.cameraDeviceId || '',
+    cameraEnabled:
+      typeof overrides.cameraEnabled === 'boolean'
+        ? overrides.cameraEnabled
+        : autoCamSplit,
+    cameraUseChromaScene: Boolean(overrides.cameraUseChromaScene),
+    customCgTemplateId: overrides.customCgTemplateId || undefined,
+    customCgTemplate: overrides.customCgTemplate || null,
     hlsUrl: overrides.hlsUrl || '',
     youtubeUrl: overrides.youtubeUrl || '',
     youtubeVideoId: overrides.youtubeVideoId || '',
@@ -808,7 +1847,12 @@ export function createDefaultNewsCardPlayoutConfig(
       ),
       createDefaultNewsCard(
         'polimer_white',
-        { id: 'ncard_default_white_flash', sourceType: 'video', title: 'White Flash + JUST NOW' },
+        { id: 'ncard_default_white_flash', sourceType: 'video', title: 'White Flash + WORLD' },
+        channelLogoUrl
+      ),
+      createDefaultNewsCard(
+        'video_camera_split_black',
+        { id: 'ncard_default_cam_split', sourceType: 'video', cameraEnabled: true, title: 'Video + Camera Split (Black)' },
         channelLogoUrl
       ),
       createDefaultNewsCard(
@@ -912,6 +1956,8 @@ export interface ResolvedCardMedia {
   clipCount: number;
   clipDurationSec: number;
   secondaryUrl: string;
+  secondaryServerUrl: string;
+  secondaryFileName: string;
   secondaryKind: 'image' | 'video';
 }
 
@@ -926,9 +1972,14 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
       clipCount: 0,
       clipDurationSec: 15,
       secondaryUrl: '',
+      secondaryServerUrl: '',
+      secondaryFileName: '',
       secondaryKind: 'image',
     };
   }
+  const secUrl = card.secondaryMediaServerUrl || card.secondaryMediaUrl || '';
+  const secSrv = card.secondaryMediaServerUrl || '';
+  const secName = card.secondaryMediaFileName || '';
   const list = Array.isArray(card.mediaPlaylist) ? card.mediaPlaylist.filter((m) => m && (m.url || m.serverUrl)) : [];
   if (card.sourceType === 'camera') {
     return {
@@ -939,7 +1990,9 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
       clipIndex: 0,
       clipCount: list.length,
       clipDurationSec: card.durationSec || 15,
-      secondaryUrl: card.secondaryMediaUrl || (list[0]?.kind === 'image' ? list[0].url : ''),
+      secondaryUrl: secUrl || (list[0]?.kind === 'image' ? list[0].serverUrl || list[0].url : ''),
+      secondaryServerUrl: secSrv || (list[0]?.kind === 'image' ? list[0].serverUrl || '' : ''),
+      secondaryFileName: secName || (list[0]?.kind === 'image' ? list[0].fileName || list[0].title || '' : ''),
       secondaryKind: card.secondaryMediaType || 'image',
     };
   }
@@ -953,7 +2006,9 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
       clipIndex: 0,
       clipCount: cleanHls ? 1 : 0,
       clipDurationSec: card.durationSec || 30,
-      secondaryUrl: card.secondaryMediaUrl || '',
+      secondaryUrl: secUrl,
+      secondaryServerUrl: secSrv,
+      secondaryFileName: secName,
       secondaryKind: card.secondaryMediaType || 'image',
     };
   }
@@ -971,7 +2026,9 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
       clipIndex: qIdx,
       clipCount: Math.max(q.length, ytId ? 1 : 0),
       clipDurationSec: card.durationSec || 30,
-      secondaryUrl: card.secondaryMediaUrl || '',
+      secondaryUrl: secUrl,
+      secondaryServerUrl: secSrv,
+      secondaryFileName: secName,
       secondaryKind: card.secondaryMediaType || 'image',
     };
   }
@@ -980,8 +2037,14 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
     const active = list[idx];
     const nextItem = list.length > 1 ? list[(idx + 1) % list.length] : null;
     const secondaryUrl =
-      card.secondaryMediaUrl ||
-      (nextItem && nextItem.kind === 'image' ? nextItem.url || nextItem.serverUrl || '' : '');
+      secUrl ||
+      (nextItem && nextItem.kind === 'image' ? nextItem.serverUrl || nextItem.url || '' : '');
+    const secondaryServerUrl =
+      secSrv ||
+      (nextItem && nextItem.kind === 'image' ? nextItem.serverUrl || '' : '');
+    const secondaryFileName =
+      secName ||
+      (nextItem && nextItem.kind === 'image' ? nextItem.fileName || nextItem.title || '' : '');
     return {
       kind: active.kind === 'image' ? 'image' : 'video',
       url: active.url || active.serverUrl || '',
@@ -992,6 +2055,8 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
       clipCount: list.length,
       clipDurationSec: active.durationSec || card.durationSec || 10,
       secondaryUrl,
+      secondaryServerUrl,
+      secondaryFileName,
       secondaryKind: card.secondaryMediaType || 'image',
     };
   }
@@ -1005,20 +2070,24 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
       clipIndex: 0,
       clipCount: 1,
       clipDurationSec: card.durationSec || 15,
-      secondaryUrl: card.secondaryMediaUrl || card.imageUrl || '',
+      secondaryUrl: secUrl || card.imageServerUrl || card.imageUrl || '',
+      secondaryServerUrl: secSrv || card.imageServerUrl || '',
+      secondaryFileName: secName || card.imageFileName || '',
       secondaryKind: card.secondaryMediaType || 'image',
     };
   }
-  if (card.sourceType === 'image' && card.imageUrl) {
+  if (card.sourceType === 'image' && (card.imageUrl || card.imageServerUrl)) {
     return {
       kind: 'image',
-      url: card.imageUrl,
-      serverUrl: '',
+      url: card.imageUrl || card.imageServerUrl || '',
+      serverUrl: card.imageServerUrl || '',
       fileName: card.imageFileName || card.title || '',
       clipIndex: 0,
       clipCount: 1,
       clipDurationSec: card.durationSec || 15,
-      secondaryUrl: card.secondaryMediaUrl || '',
+      secondaryUrl: secUrl,
+      secondaryServerUrl: secSrv,
+      secondaryFileName: secName,
       secondaryKind: card.secondaryMediaType || 'image',
     };
   }
@@ -1030,7 +2099,9 @@ export function resolveActiveNewsCardMedia(card: NewsCardItem | null | undefined
     clipIndex: 0,
     clipCount: 0,
     clipDurationSec: card.durationSec || 15,
-    secondaryUrl: card.secondaryMediaUrl || '',
+    secondaryUrl: secUrl,
+    secondaryServerUrl: secSrv,
+    secondaryFileName: secName,
     secondaryKind: card.secondaryMediaType || 'image',
   };
 }
@@ -1258,6 +2329,156 @@ function drawFourPointStar(
   ctx.fill();
 }
 
+export function drawAnimatedVectorPattern(
+  ctx: CanvasRenderingContext2D,
+  pattern: NewsCardVectorPattern,
+  accentHex: string,
+  vx: number,
+  vy: number,
+  vw: number,
+  vh: number,
+  timestamp: number,
+  lowResourceMode = false
+) {
+  if (!pattern || pattern === 'none') return;
+  const tSec = timestamp / 1000;
+  const scale = vw / 1920;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(vx, vy, vw, vh);
+  ctx.clip();
+
+  if (pattern === 'world_dots') {
+    const mapCanvas = getDottedWorldMapOverlay();
+    if (mapCanvas) {
+      const pulse = 0.55 + 0.35 * Math.sin(tSec * 2.1);
+      ctx.globalAlpha = 0.78 * pulse;
+      ctx.drawImage(mapCanvas, vx, vy, vw, vh);
+    }
+    const rx = vx + (((tSec * 0.22) % 1.2) - 0.1) * vw;
+    const rg = ctx.createLinearGradient(rx - vw * 0.08, vy, rx + vw * 0.04, vy);
+    rg.addColorStop(0, 'rgba(255,255,255,0)');
+    rg.addColorStop(0.85, `${accentHex}38`);
+    rg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = rg;
+    ctx.fillRect(rx - vw * 0.08, vy, vw * 0.12, vh);
+  } else if (pattern === 'radar_rings') {
+    const cx = vx + vw * 0.5;
+    const cy = vy + vh * 0.5;
+    const maxR = Math.hypot(vw, vh) * 0.55;
+    ctx.strokeStyle = accentHex;
+    for (let i = 0; i < 6; i++) {
+      const prog = ((tSec * 0.25 + i / 6) % 1);
+      const r = prog * maxR;
+      ctx.globalAlpha = (1 - prog) * 0.28;
+      ctx.lineWidth = Math.max(1.5, 3 * scale);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const ang = tSec * 0.9;
+    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = accentHex;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, maxR, ang, ang + 0.45);
+    ctx.closePath();
+    ctx.fill();
+  } else if (pattern === 'cyber_hex') {
+    const step = Math.round((lowResourceMode ? 120 : 88) * scale);
+    const cols = Math.ceil(vw / step) + 2;
+    const rows = Math.ceil(vh / (step * 0.85)) + 2;
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = Math.max(1, 1.8 * scale);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cx = vx + c * step + (r % 2 === 1 ? step * 0.5 : 0);
+        const cy = vy + r * step * 0.85;
+        const wave = 0.06 + 0.16 * (0.5 + 0.5 * Math.sin(tSec * 2 + c * 0.5 + r * 0.4));
+        ctx.globalAlpha = wave;
+        const hr = step * 0.42;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (Math.PI / 3) * k + Math.PI / 6;
+          const px = cx + Math.cos(a) * hr;
+          const py = cy + Math.sin(a) * hr;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  } else if (pattern === 'speed_chevrons') {
+    const gap = Math.round(140 * scale);
+    const shift = ((tSec * 90 * scale) % gap);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = Math.max(2, 10 * scale);
+    for (let x = vx - gap * 2 + shift; x < vx + vw + gap * 2; x += gap) {
+      ctx.globalAlpha = 0.11;
+      ctx.beginPath();
+      ctx.moveTo(x, vy);
+      ctx.lineTo(x + vw * 0.12, vy + vh * 0.5);
+      ctx.lineTo(x, vy + vh);
+      ctx.stroke();
+    }
+  } else if (pattern === 'circuit_pulse') {
+    const grid = Math.round(96 * scale);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = Math.max(1, 1.6 * scale);
+    ctx.globalAlpha = 0.13;
+    for (let x = vx; x <= vx + vw; x += grid) {
+      ctx.beginPath();
+      ctx.moveTo(x, vy);
+      ctx.lineTo(x, vy + vh);
+      ctx.stroke();
+    }
+    for (let y = vy; y <= vy + vh; y += grid) {
+      ctx.beginPath();
+      ctx.moveTo(vx, y);
+      ctx.lineTo(vx + vw, y);
+      ctx.stroke();
+    }
+    const pulseX = vx + (((tSec * 0.35) % 1.2) - 0.1) * vw;
+    for (let row = 1; row <= 5; row++) {
+      const py = vy + (vh * row) / 6;
+      const g = ctx.createLinearGradient(pulseX - 180 * scale, py, pulseX + 40 * scale, py);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.85, accentHex);
+      g.addColorStop(1, '#ffffff');
+      ctx.globalAlpha = 0.45;
+      ctx.strokeStyle = g;
+      ctx.lineWidth = Math.max(2, 3 * scale);
+      ctx.beginPath();
+      ctx.moveTo(pulseX - 180 * scale, py);
+      ctx.lineTo(pulseX + 40 * scale, py);
+      ctx.stroke();
+    }
+  } else if (pattern === 'faceted_crystals') {
+    const stepX = Math.round(240 * scale);
+    const stepY = Math.round(180 * scale);
+    const cols = Math.ceil(vw / stepX) + 1;
+    const rows = Math.ceil(vh / stepY) + 1;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x0 = vx + c * stepX;
+        const y0 = vy + r * stepY;
+        const tw = 0.5 + 0.5 * Math.sin(tSec * 1.4 + c * 1.1 + r * 0.9);
+        ctx.fillStyle = (c + r) % 2 === 0 ? accentHex : '#ffffff';
+        ctx.globalAlpha = 0.03 + 0.06 * tw;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0 + stepX, y0);
+        ctx.lineTo(x0 + stepX * 0.5, y0 + stepY);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
 function drawAnimatedBroadcastBackground(
   ctx: CanvasRenderingContext2D,
   cg: NewsCardCGStyle,
@@ -1276,9 +2497,9 @@ function drawAnimatedBroadcastBackground(
 
   // Base gradient
   const grad = ctx.createLinearGradient(vx, vy, vx + vw, vy + vh);
-  grad.addColorStop(0, cg.bgColor1 || '#6e0505');
-  grad.addColorStop(0.55, cg.bgColor2 || '#b91c1c');
-  grad.addColorStop(1, cg.bgColor1 || '#6e0505');
+  grad.addColorStop(0, cg.bgColor1 || '#09090b');
+  grad.addColorStop(0.55, cg.bgColor2 || '#18181b');
+  grad.addColorStop(1, cg.bgColor1 || '#09090b');
   ctx.fillStyle = grad;
   ctx.fillRect(vx, vy, vw, vh);
 
@@ -1287,16 +2508,25 @@ function drawAnimatedBroadcastBackground(
   const tSec = timestamp / 1000;
   const particleStride = lowResourceMode ? 3 : 1;
 
-  // World map dots (drawn on world_dots_pulse OR whenever showWorldMapDots is true)
-  if (cg.showWorldMapDots || effect === 'world_dots_pulse') {
-    const mapCanvas = getDottedWorldMapOverlay();
-    if (mapCanvas) {
-      ctx.save();
-      const pulse = 0.65 + 0.35 * Math.sin(tSec * 2.2);
-      ctx.globalAlpha = (effect === 'world_dots_pulse' ? 0.92 : 0.65) * pulse;
-      ctx.drawImage(mapCanvas, vx, vy, vw, vh);
-      ctx.restore();
-    }
+  // Animated vector backdrop pattern
+  const vecPat: NewsCardVectorPattern =
+    cg.vectorPattern && cg.vectorPattern !== 'none'
+      ? cg.vectorPattern
+      : cg.showWorldMapDots || effect === 'world_dots_pulse'
+        ? 'world_dots'
+        : 'none';
+  if (vecPat !== 'none') {
+    drawAnimatedVectorPattern(
+      ctx,
+      vecPat,
+      cg.cardBorderColor || '#facc15',
+      vx,
+      vy,
+      vw,
+      vh,
+      timestamp,
+      lowResourceMode
+    );
   }
 
   // Effect 1: Broadcast Glitter & Sparkle
@@ -2003,6 +3233,85 @@ function drawVideoOrMediaIntoRect(
   ctx.restore();
 }
 
+function drawCameraSlotIntoRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  fitMode: 'fill' | 'cover' | 'contain',
+  cameraVideoEl?: HTMLVideoElement | null,
+  cameraCanvas?: HTMLCanvasElement | null,
+  fallbackCanvas?: HTMLCanvasElement | null,
+  badgeLabel?: string
+) {
+  ctx.save();
+  if (radius > 0) {
+    drawRoundedRectPath(ctx, x, y, w, h, radius);
+    ctx.clip();
+  } else {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+  }
+  ctx.fillStyle = '#07090f';
+  ctx.fillRect(x, y, w, h);
+
+  let drew = false;
+  if (cameraCanvas && cameraCanvas.width > 0 && cameraCanvas.height > 0) {
+    drawFittedMedia(ctx, cameraCanvas, cameraCanvas.width, cameraCanvas.height, x, y, w, h, fitMode);
+    drew = true;
+  } else if (cameraVideoEl && cameraVideoEl.videoWidth > 0 && cameraVideoEl.videoHeight > 0) {
+    drawFittedMedia(ctx, cameraVideoEl, cameraVideoEl.videoWidth, cameraVideoEl.videoHeight, x, y, w, h, fitMode);
+    drew = true;
+  } else if (fallbackCanvas && fallbackCanvas.width > 0 && fallbackCanvas.height > 0) {
+    drawFittedMedia(ctx, fallbackCanvas, fallbackCanvas.width, fallbackCanvas.height, x, y, w, h, fitMode);
+    drew = true;
+  }
+
+  if (!drew) {
+    const bars = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0'];
+    const bw = w / bars.length;
+    bars.forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(x + Math.floor(i * bw), y, Math.ceil(bw) + 1, h);
+    });
+    const plateW = Math.min(w * 0.82, Math.max(160, w * 0.68));
+    const plateH = Math.min(h * 0.42, Math.max(58, h * 0.34));
+    const px = x + (w - plateW) / 2;
+    const py = y + (h - plateH) / 2;
+    ctx.fillStyle = 'rgba(7, 10, 18, 0.9)';
+    ctx.fillRect(px, py, plateW, plateH);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = Math.max(2, w * 0.004);
+    ctx.strokeRect(px, py, plateW, plateH);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 ${Math.max(12, Math.round(plateH * 0.34))}px "Montserrat", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LIVE CAMERA', x + w / 2, py + plateH * 0.38, plateW - 16);
+    ctx.fillStyle = '#facc15';
+    ctx.font = `700 ${Math.max(9, Math.round(plateH * 0.18))}px "Montserrat", Arial, sans-serif`;
+    ctx.fillText('SELECT CAMERA / CHROMA STUDIO', x + w / 2, py + plateH * 0.72, plateW - 16);
+  }
+
+  if (badgeLabel) {
+    const bs = Math.max(0.5, w / 640);
+    const bh = Math.round(30 * bs);
+    const bw = Math.round(135 * bs);
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.92)';
+    drawRoundedRectPath(ctx, x + 12 * bs, y + 12 * bs, bw, bh, 6 * bs);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `900 ${Math.max(10, Math.round(16 * bs))}px "Montserrat", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeLabel, x + 12 * bs + bw / 2, y + 12 * bs + bh / 2 + 1, bw - 10);
+  }
+  ctx.restore();
+}
+
 function drawDualVisualColumn(
   ctx: CanvasRenderingContext2D,
   card: NewsCardItem,
@@ -2013,33 +3322,73 @@ function drawDualVisualColumn(
   videoEl: HTMLVideoElement | null | undefined,
   primaryImg: HTMLImageElement | null | undefined,
   secondaryImg: HTMLImageElement | null | undefined,
-  fallbackCanvas: HTMLCanvasElement | null | undefined
+  fallbackCanvas: HTMLCanvasElement | null | undefined,
+  cameraVideoEl?: HTMLVideoElement | null,
+  cameraCanvas?: HTMLCanvasElement | null
 ) {
+  const resolved = resolveActiveNewsCardMedia(card);
+  const effectiveCamCanvas = card.cameraUseChromaScene ? (cameraCanvas || fallbackCanvas) : null;
+  if (resolved.kind === 'camera' && effectiveCamCanvas) {
+    drawCameraSlotIntoRect(
+      ctx,
+      x,
+      y,
+      w,
+      h,
+      0,
+      card.cg?.mediaFitMode || 'fill',
+      cameraVideoEl || videoEl,
+      effectiveCamCanvas,
+      fallbackCanvas
+    );
+    return;
+  }
+
+  const showDualCamSplit = Boolean(card.cameraEnabled && resolved.kind !== 'camera');
   const hasSecond = Boolean(secondaryImg && secondaryImg.complete && secondaryImg.naturalWidth > 0);
-  if (!hasSecond) {
-    drawVideoOrMediaIntoRect(ctx, card, x, y, w, h, 0, videoEl, primaryImg, fallbackCanvas);
+  if (!hasSecond && !showDualCamSplit) {
+    drawVideoOrMediaIntoRect(ctx, card, x, y, w, h, 0, videoEl, primaryImg, effectiveCamCanvas || fallbackCanvas);
     return;
   }
   const halfH = Math.floor(h / 2) - 2;
-  drawVideoOrMediaIntoRect(ctx, card, x, y, w, halfH, 0, videoEl, primaryImg, fallbackCanvas);
+  drawVideoOrMediaIntoRect(ctx, card, x, y, w, halfH, 0, videoEl, primaryImg, effectiveCamCanvas || fallbackCanvas);
   ctx.save();
   ctx.fillStyle = '#000000';
   ctx.fillRect(x, y + halfH, w, 4);
-  ctx.beginPath();
-  ctx.rect(x, y + halfH + 4, w, h - halfH - 4);
-  ctx.clip();
-  drawFittedMedia(
-    ctx,
-    secondaryImg!,
-    secondaryImg!.naturalWidth,
-    secondaryImg!.naturalHeight,
-    x,
-    y + halfH + 4,
-    w,
-    h - halfH - 4,
-    card.cg?.mediaFitMode || 'fill'
-  );
   ctx.restore();
+
+  if (showDualCamSplit) {
+    drawCameraSlotIntoRect(
+      ctx,
+      x,
+      y + halfH + 4,
+      w,
+      h - halfH - 4,
+      0,
+      card.cg?.mediaFitMode || 'fill',
+      cameraVideoEl,
+      card.cameraUseChromaScene ? (cameraCanvas || fallbackCanvas) : null,
+      fallbackCanvas,
+      'LIVE CAM'
+    );
+  } else if (secondaryImg && secondaryImg.complete && secondaryImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y + halfH + 4, w, h - halfH - 4);
+    ctx.clip();
+    drawFittedMedia(
+      ctx,
+      secondaryImg,
+      secondaryImg.naturalWidth,
+      secondaryImg.naturalHeight,
+      x,
+      y + halfH + 4,
+      w,
+      h - halfH - 4,
+      card.cg?.mediaFitMode || 'fill'
+    );
+    ctx.restore();
+  }
 }
 
 function drawReporterBadge(
@@ -2378,10 +3727,13 @@ function drawLocationAndLiveBadges(
 
 export interface RenderNewsCardOptions {
   videoElement?: HTMLVideoElement | null;
+  cameraVideoElement?: HTMLVideoElement | null;
+  cameraCanvas?: HTMLCanvasElement | null;
   imageElement?: HTMLImageElement | null;
   secondaryImageElement?: HTMLImageElement | null;
   fallbackCanvas?: HTMLCanvasElement | null;
-  getImage?: (url: string) => HTMLImageElement | null;
+  getImage?: (url: string, labelHint?: string) => HTMLImageElement | null;
+  getVideo?: (url: string, labelHint?: string) => HTMLVideoElement | null;
   fallbackChannelLogoUrl?: string;
   cardStartedAt?: number;
   lowResourceMode?: boolean;
@@ -2408,14 +3760,21 @@ export function renderNewsCardFrame(
   const resolvedMedia = resolveActiveNewsCardMedia(card);
   const primaryImg =
     options.imageElement ||
-    (resolvedMedia.kind === 'image' && resolvedMedia.url && options.getImage
-      ? options.getImage(resolvedMedia.url)
+    (resolvedMedia.kind === 'image' && (resolvedMedia.url || resolvedMedia.serverUrl) && options.getImage
+      ? options.getImage(resolvedMedia.serverUrl || resolvedMedia.url, resolvedMedia.fileName)
       : null);
   const secondaryImg =
     options.secondaryImageElement ||
-    (resolvedMedia.secondaryUrl && options.getImage
-      ? options.getImage(resolvedMedia.secondaryUrl)
+    ((resolvedMedia.secondaryUrl || resolvedMedia.secondaryServerUrl) && options.getImage
+      ? options.getImage(resolvedMedia.secondaryServerUrl || resolvedMedia.secondaryUrl, resolvedMedia.secondaryFileName)
       : null);
+
+  const effectiveCameraEl =
+    options.cameraVideoElement ||
+    (resolvedMedia.kind === 'camera' ? options.videoElement : null);
+  const effectiveCameraCanvas =
+    options.cameraCanvas ||
+    (resolvedMedia.kind === 'camera' ? options.fallbackCanvas : null);
 
   ctx.save();
   ctx.beginPath();
@@ -2839,21 +4198,20 @@ export function renderNewsCardFrame(
   }
 
   // =========================================================================
-  // TEMPLATE 4: POLIMER WHITE + JUST NOW (Attached Image 1)
+  // TEMPLATE 4: BLACK & WHITE FLASH + NEWS CHANNEL WORLD (Customizable Black Theme)
   // =========================================================================
   if (tpl === 'polimer_white') {
     drawAnimatedBroadcastBackground(ctx, cg, vx, vy, vw, vh, timestamp, Boolean(options.lowResourceMode));
 
-    // Top deep crimson full-width 2-line headline bar
     const topH = Math.round(vh * 0.19);
     ctx.save();
-    const hg = ctx.createLinearGradient(vx, vy, vx, vy + topH);
-    hg.addColorStop(0, '#680202');
-    hg.addColorStop(0.5, '#a80909');
-    hg.addColorStop(1, '#580202');
+    const hg = ctx.createLinearGradient(vx, vy, vx + vw, vy + topH);
+    hg.addColorStop(0, cg.headerLeftBg || '#09090b');
+    hg.addColorStop(0.55, cg.headerRightBg || '#18181b');
+    hg.addColorStop(1, cg.headerLeftBg || '#09090b');
     ctx.fillStyle = hg;
     ctx.fillRect(vx, vy, vw, topH);
-    ctx.fillStyle = '#facc15';
+    ctx.fillStyle = cg.cardBorderColor || '#facc15';
     ctx.fillRect(vx, vy + topH - Math.max(2, 4 * scale), vw, Math.max(2, 4 * scale));
     ctx.restore();
 
@@ -2868,7 +4226,7 @@ export function renderNewsCardFrame(
       scale,
       timestamp,
       slide.slideElapsedMs,
-      { textColor: '#ffffff', fontSizeOverride: 54, alignOverride: 'center' }
+      { textColor: cg.headerLeftColor || '#ffffff', fontSizeOverride: 54, alignOverride: 'center' }
     );
 
     const tickerH = cg.showBottomBar ? Math.round(78 * scale) : 0;
@@ -2879,7 +4237,6 @@ export function renderNewsCardFrame(
     const rightX = vx + splitW;
     const rightW = vw - splitW;
 
-    // Left Half: Dual stacked or full News Visual + Reporter Photo & Strip
     drawDualVisualColumn(
       ctx,
       card,
@@ -2890,7 +4247,9 @@ export function renderNewsCardFrame(
       options.videoElement,
       primaryImg,
       secondaryImg,
-      options.fallbackCanvas
+      options.fallbackCanvas,
+      effectiveCameraEl,
+      effectiveCameraCanvas
     );
     drawReporterBadge(
       ctx,
@@ -2901,18 +4260,15 @@ export function renderNewsCardFrame(
       options.getImage
     );
 
-    // Right Half: Glossy white card with diagonal studio sheen + maroon bold breaking text
-    const whiteH = bodyH - footerStripH;
+    const cardAreaH = bodyH - footerStripH;
     ctx.save();
-    const wg = ctx.createLinearGradient(rightX, bodyY, rightX + rightW, bodyY + whiteH);
-    wg.addColorStop(0, '#ffffff');
-    wg.addColorStop(0.55, '#f1f5f9');
-    wg.addColorStop(1, '#e2e8f0');
     ctx.fillStyle = cg.cardBgColor || '#ffffff';
-    ctx.fillRect(rightX, bodyY, rightW, whiteH);
-    ctx.globalAlpha = 0.35;
+    ctx.fillRect(rightX, bodyY, rightW, cardAreaH);
+    const wg = ctx.createLinearGradient(rightX, bodyY, rightX + rightW, bodyY + cardAreaH);
+    wg.addColorStop(0, 'rgba(255,255,255,0.16)');
+    wg.addColorStop(1, 'rgba(0,0,0,0.08)');
     ctx.fillStyle = wg;
-    ctx.fillRect(rightX, bodyY, rightW, whiteH);
+    ctx.fillRect(rightX, bodyY, rightW, cardAreaH);
     ctx.restore();
 
     drawAnimatedMultilineText(
@@ -2921,39 +4277,46 @@ export function renderNewsCardFrame(
       rightX + Math.round(20 * scale),
       bodyY + Math.round(16 * scale),
       rightW - Math.round(40 * scale),
-      whiteH - Math.round(32 * scale),
+      cardAreaH - Math.round(32 * scale),
       cg,
       scale,
       timestamp,
       slide.slideElapsedMs,
-      { textColor: cg.cardTextColor || '#5c0606' }
+      { textColor: cg.cardTextColor || '#09090b' }
     );
 
-    // Bottom-right JUST NOW crimson bar + date/time + channel logo
-    const jnY = bodyY + whiteH;
+    // Bottom-right NEWS CHANNEL WORLD bar + date/time + channel logo
+    const jnY = bodyY + cardAreaH;
+    const worldLabel = (
+      cg.justNowLabel && cg.justNowLabel.trim().toUpperCase() !== 'JUST NOW'
+        ? cg.justNowLabel
+        : 'NEWS CHANNEL WORLD'
+    ).toUpperCase();
+
     ctx.save();
     const jg = ctx.createLinearGradient(rightX, jnY, rightX + rightW, jnY + footerStripH);
-    jg.addColorStop(0, '#8b0000');
-    jg.addColorStop(0.6, '#c40f0f');
-    jg.addColorStop(1, '#700404');
+    jg.addColorStop(0, cg.bottomBarLabelBg || '#09090b');
+    jg.addColorStop(0.6, cg.headerRightBg || '#1f2937');
+    jg.addColorStop(1, cg.bottomBarLabelBg || '#09090b');
     ctx.fillStyle = jg;
     ctx.fillRect(rightX, jnY, rightW, footerStripH);
+    ctx.fillStyle = cg.cardBorderColor || '#facc15';
+    ctx.fillRect(rightX, jnY, rightW, Math.max(2, 3 * scale));
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `900 ${Math.max(18, Math.round(footerStripH * 0.54))}px "Montserrat", Arial, sans-serif`;
+    ctx.fillStyle = cg.bottomBarLabelColor || '#ffffff';
+    ctx.font = `900 ${Math.max(16, Math.round(footerStripH * 0.42))}px "Montserrat", Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      (cg.justNowLabel || 'JUST NOW').toUpperCase(),
-      rightX + rightW * 0.44,
-      jnY + footerStripH * 0.44,
-      rightW * 0.56
+      worldLabel,
+      rightX + rightW * 0.36,
+      jnY + footerStripH * 0.42,
+      rightW * 0.62
     );
 
-    // Date / Time strip
     const now = new Date();
     const dtStr = `${now.toLocaleDateString('en-GB')}  ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(rightX, jnY + footerStripH - Math.round(28 * scale), Math.round(300 * scale), Math.round(28 * scale));
     ctx.fillStyle = '#f8fafc';
     ctx.font = `700 ${Math.max(10, Math.round(17 * scale))}px monospace`;
@@ -2977,32 +4340,30 @@ export function renderNewsCardFrame(
   }
 
   // =========================================================================
-  // TEMPLATE 5: CRIMSON FLASH + REPORTER
+  // TEMPLATE 5: OBSIDIAN FLASH + REPORTER (Black Theme, Fully Customizable Colors)
   // =========================================================================
   if (tpl === 'polimer_red') {
     drawAnimatedBroadcastBackground(ctx, cg, vx, vy, vw, vh, timestamp, Boolean(options.lowResourceMode));
 
-    // Top White Bar: BREAKING NEWS in bold crimson
     const bar1H = Math.round(vh * 0.095);
     const bar2H = Math.round(vh * 0.105);
     const tickerH = cg.showBottomBar ? Math.round(78 * scale) : 0;
     ctx.save();
     const wbg = ctx.createLinearGradient(vx, vy, vx, vy + bar1H);
-    wbg.addColorStop(0, '#f8fafc');
-    wbg.addColorStop(1, '#cbd5e1');
+    wbg.addColorStop(0, cg.headerLeftBg || '#09090b');
+    wbg.addColorStop(1, cg.bgColor2 || '#18181b');
     ctx.fillStyle = wbg;
     ctx.fillRect(vx, vy, vw, bar1H);
-    ctx.fillStyle = '#b91c1c';
+    ctx.fillStyle = cg.headerLeftColor || '#ffffff';
     ctx.font = `900 ${Math.max(20, Math.round(bar1H * 0.72))}px "Montserrat", Arial, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText((cg.headerLeftText || 'BREAKING NEWS').toUpperCase(), vx + vw / 2, vy + bar1H / 2 + 1);
 
-    // Sub-header crimson bar with white sub-headline
     const b2Y = vy + bar1H;
-    ctx.fillStyle = '#8b0000';
+    ctx.fillStyle = cg.headerRightBg || '#18181b';
     ctx.fillRect(vx, b2Y, vw, bar2H);
-    ctx.fillStyle = '#f97316';
+    ctx.fillStyle = cg.cardBorderColor || '#facc15';
     ctx.fillRect(vx, b2Y + bar2H - Math.max(2, 3 * scale), vw, Math.max(2, 3 * scale));
     ctx.restore();
 
@@ -3017,7 +4378,7 @@ export function renderNewsCardFrame(
       scale,
       timestamp,
       slide.slideElapsedMs,
-      { textColor: '#ffffff', fontSizeOverride: 44, alignOverride: 'center', ignoreVerticalPadding: true }
+      { textColor: cg.headerRightColor || '#ffffff', fontSizeOverride: 44, alignOverride: 'center', ignoreVerticalPadding: true }
     );
 
     const bodyY = b2Y + bar2H;
@@ -3026,7 +4387,6 @@ export function renderNewsCardFrame(
     const rightX = vx + splitW;
     const rightW = vw - splitW;
 
-    // Left Dual Visual + Reporter strip
     drawDualVisualColumn(
       ctx,
       card,
@@ -3037,7 +4397,9 @@ export function renderNewsCardFrame(
       options.videoElement,
       primaryImg,
       secondaryImg,
-      options.fallbackCanvas
+      options.fallbackCanvas,
+      effectiveCameraEl,
+      effectiveCameraCanvas
     );
     drawReporterBadge(
       ctx,
@@ -3048,7 +4410,6 @@ export function renderNewsCardFrame(
       options.getImage
     );
 
-    // Right Glowing Crimson Frame + White Bold Text
     const pad = Math.round(22 * scale);
     const boxX = rightX + pad;
     const boxY = bodyY + pad;
@@ -3056,6 +4417,8 @@ export function renderNewsCardFrame(
     const boxH = Math.max(120, bodyH - pad * 2 - Math.round(28 * scale));
 
     ctx.save();
+    ctx.fillStyle = cg.cardBgColor || '#0a0a0d';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
     const rg = ctx.createRadialGradient(
       boxX + boxW * 0.5,
       boxY + boxH * 0.5,
@@ -3064,17 +4427,13 @@ export function renderNewsCardFrame(
       boxY + boxH * 0.5,
       boxW * 0.75
     );
-    rg.addColorStop(0, '#991b1b');
-    rg.addColorStop(1, '#450404');
-    ctx.fillStyle = cg.cardBgColor || '#7f0606';
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.globalAlpha = 0.55;
+    rg.addColorStop(0, 'rgba(255,255,255,0.06)');
+    rg.addColorStop(1, 'rgba(0,0,0,0.45)');
     ctx.fillStyle = rg;
     ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.globalAlpha = 1;
-    ctx.shadowColor = '#f97316';
-    ctx.shadowBlur = 18 * scale;
-    ctx.strokeStyle = cg.cardBorderColor || '#f97316';
+    ctx.shadowColor = cg.cardBorderColor || '#facc15';
+    ctx.shadowBlur = 14 * scale;
+    ctx.strokeStyle = cg.cardBorderColor || '#facc15';
     ctx.lineWidth = Math.max(2, 4 * scale);
     ctx.strokeRect(boxX, boxY, boxW, boxH);
     ctx.restore();
@@ -3093,12 +4452,11 @@ export function renderNewsCardFrame(
       { textColor: cg.cardTextColor || '#ffffff' }
     );
 
-    // Date/time + Logo at bottom right (positioned cleanly above ticker)
     const now = new Date();
     const dtStr = `${now.toLocaleDateString('en-GB')} ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
     const bottomEdge = vy + vh - tickerH;
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillStyle = 'rgba(0,0,0,0.68)';
     ctx.fillRect(rightX, bottomEdge - Math.round(36 * scale), Math.round(285 * scale), Math.round(32 * scale));
     ctx.fillStyle = '#f8fafc';
     ctx.font = `700 ${Math.max(10, Math.round(18 * scale))}px monospace`;
@@ -3118,6 +4476,745 @@ export function renderNewsCardFrame(
       options.fallbackChannelLogoUrl
     );
     drawBottomTickerBar(ctx, cg, vx, vy, vw, vh, timestamp, false);
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TEMPLATE 5A: VIDEO + CAMERA SPLIT (Animated Black Vector BG + Bottom Scroll)
+  // =========================================================================
+  if (tpl === 'video_camera_split_black') {
+    const blackCg: NewsCardCGStyle = {
+      ...cg,
+      bgColor1: cg.bgColor1 || '#040406',
+      bgColor2: cg.bgColor2 || '#13141a',
+      vectorPattern: cg.vectorPattern && cg.vectorPattern !== 'none' ? cg.vectorPattern : 'circuit_pulse',
+      showBottomBar: cg.showBottomBar !== false,
+    };
+    drawAnimatedBroadcastBackground(ctx, blackCg, vx, vy, vw, vh, timestamp, Boolean(options.lowResourceMode));
+
+    const padX = Math.round(38 * scale);
+    const topY = vy + Math.round(24 * scale);
+    const hdrH = cg.showHeader ? Math.round(96 * scale) : 0;
+    const tickerH = blackCg.showBottomBar ? Math.round(82 * scale) : Math.round(24 * scale);
+    const logoW = cg.showLogoBadge ? Math.round(245 * scale) : 0;
+
+    if (cg.showHeader) {
+      drawHeaderBanner(
+        ctx,
+        cg,
+        vx + padX + (vw - padX * 2 - (logoW ? logoW + 18 * scale : 0)) / 2,
+        topY,
+        vw - padX * 2 - (logoW ? logoW + 18 * scale : 0),
+        hdrH,
+        scale
+      );
+    }
+    if (cg.showLogoBadge) {
+      drawTopLogoCard(
+        ctx,
+        cg,
+        vx + vw - padX - logoW,
+        topY,
+        logoW,
+        hdrH > 0 ? hdrH : Math.round(96 * scale),
+        options.getImage,
+        options.fallbackChannelLogoUrl
+      );
+    }
+
+    const stageTop = topY + (hdrH > 0 ? hdrH + Math.round(22 * scale) : 0);
+    const captionH = headlineStr.trim() ? Math.round(135 * scale) : 0;
+    const gap = Math.round(24 * scale);
+    const mediaH = Math.max(240, vy + vh - tickerH - captionH - stageTop - Math.round(18 * scale));
+    const ratio = Math.max(35, Math.min(65, cg.videoSplitRatio || 50)) / 100;
+    const innerW = vw - padX * 2 - gap;
+    const leftW = Math.round(innerW * ratio);
+    const rightW = innerW - leftW;
+    const leftX = vx + padX;
+    const rightX = leftX + leftW + gap;
+    const rad = Math.round((cg.cardRadius || 12) * scale);
+
+    // Left Box: News Video / Photo
+    drawVideoOrMediaIntoRect(
+      ctx,
+      card,
+      leftX,
+      stageTop,
+      leftW,
+      mediaH,
+      rad,
+      options.videoElement,
+      primaryImg,
+      options.fallbackCanvas
+    );
+    ctx.save();
+    drawRoundedRectPath(ctx, leftX, stageTop, leftW, mediaH, rad);
+    ctx.strokeStyle = cg.cardBorderColor || '#facc15';
+    ctx.lineWidth = Math.max(2, 4 * scale);
+    ctx.stroke();
+    ctx.restore();
+
+    // Right Box: Live Camera / Chroma Key CG Scene
+    drawCameraSlotIntoRect(
+      ctx,
+      rightX,
+      stageTop,
+      rightW,
+      mediaH,
+      rad,
+      cg.mediaFitMode || 'fill',
+      effectiveCameraEl,
+      effectiveCameraCanvas,
+      options.fallbackCanvas,
+      cg.showLiveBadge ? cg.liveBadgeText || 'LIVE CAM' : 'LIVE CAM'
+    );
+    ctx.save();
+    drawRoundedRectPath(ctx, rightX, stageTop, rightW, mediaH, rad);
+    ctx.strokeStyle = cg.headerRightBg || '#facc15';
+    ctx.lineWidth = Math.max(2, 4 * scale);
+    ctx.stroke();
+    ctx.restore();
+
+    // Bottom Headline Plate above ticker
+    if (captionH > 0) {
+      const capY = stageTop + mediaH + Math.round(14 * scale);
+      const capH = captionH - Math.round(24 * scale);
+      ctx.save();
+      drawRoundedRectPath(ctx, leftX, capY, vw - padX * 2, capH, Math.round(10 * scale));
+      ctx.fillStyle = cg.cardBgColor || '#090b10';
+      ctx.fill();
+      ctx.strokeStyle = cg.cardBorderColor || '#facc15';
+      ctx.lineWidth = Math.max(1.5, 3 * scale);
+      ctx.stroke();
+      ctx.restore();
+
+      drawAnimatedMultilineText(
+        ctx,
+        headlineStr,
+        leftX + Math.round(20 * scale),
+        capY + Math.round(6 * scale),
+        vw - padX * 2 - Math.round(40 * scale),
+        capH - Math.round(12 * scale),
+        { ...cg, fontSize: Math.min(44, cg.fontSize || 40) },
+        scale,
+        timestamp,
+        slide.slideElapsedMs,
+        { textColor: cg.cardTextColor || '#ffffff', ignoreVerticalPadding: true }
+      );
+    }
+
+    drawLocationAndLiveBadges(
+      ctx,
+      cg,
+      vx,
+      vy,
+      vw,
+      vh,
+      scale,
+      timestamp,
+      tickerH + captionH + Math.round(20 * scale)
+    );
+    drawBottomTickerBar(ctx, blackCg, vx, vy, vw, vh, timestamp, false);
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TEMPLATE 5B: CAMERA + VIDEO FLASH BOX (Animated Black Vector BG + Scroll)
+  // =========================================================================
+  if (tpl === 'camera_video_flash_black') {
+    const blackCg: NewsCardCGStyle = {
+      ...cg,
+      bgColor1: cg.bgColor1 || '#040406',
+      bgColor2: cg.bgColor2 || '#14151d',
+      vectorPattern: cg.vectorPattern && cg.vectorPattern !== 'none' ? cg.vectorPattern : 'radar_rings',
+      showBottomBar: cg.showBottomBar !== false,
+    };
+    drawAnimatedBroadcastBackground(ctx, blackCg, vx, vy, vw, vh, timestamp, Boolean(options.lowResourceMode));
+
+    const padX = Math.round(38 * scale);
+    const topY = vy + Math.round(24 * scale);
+    const hdrH = cg.showHeader ? Math.round(96 * scale) : 0;
+    const tickerH = blackCg.showBottomBar ? Math.round(82 * scale) : Math.round(24 * scale);
+    const logoW = cg.showLogoBadge ? Math.round(245 * scale) : 0;
+
+    if (cg.showHeader) {
+      drawHeaderBanner(
+        ctx,
+        cg,
+        vx + padX + (vw - padX * 2 - (logoW ? logoW + 18 * scale : 0)) / 2,
+        topY,
+        vw - padX * 2 - (logoW ? logoW + 18 * scale : 0),
+        hdrH,
+        scale
+      );
+    }
+    if (cg.showLogoBadge) {
+      drawTopLogoCard(
+        ctx,
+        cg,
+        vx + vw - padX - logoW,
+        topY,
+        logoW,
+        hdrH > 0 ? hdrH : Math.round(96 * scale),
+        options.getImage,
+        options.fallbackChannelLogoUrl
+      );
+    }
+
+    const stageTop = topY + (hdrH > 0 ? hdrH + Math.round(22 * scale) : 0);
+    const stageH = Math.max(280, vy + vh - tickerH - stageTop - Math.round(18 * scale));
+    const gap = Math.round(24 * scale);
+    const innerW = vw - padX * 2 - gap;
+    const ratio = Math.max(36, Math.min(64, cg.videoSplitRatio || 52)) / 100;
+    const leftW = Math.round(innerW * ratio);
+    const rightW = innerW - leftW;
+    const leftX = vx + padX;
+    const rightX = leftX + leftW + gap;
+    const rad = Math.round((cg.cardRadius || 12) * scale);
+
+    // Left Column: Live Camera / Chroma Studio Feed
+    drawCameraSlotIntoRect(
+      ctx,
+      leftX,
+      stageTop,
+      leftW,
+      stageH,
+      rad,
+      cg.mediaFitMode || 'fill',
+      effectiveCameraEl,
+      effectiveCameraCanvas,
+      options.fallbackCanvas,
+      cg.showLiveBadge ? cg.liveBadgeText || 'LIVE CAM' : 'LIVE CAM'
+    );
+    ctx.save();
+    drawRoundedRectPath(ctx, leftX, stageTop, leftW, stageH, rad);
+    ctx.strokeStyle = cg.cardBorderColor || '#ef4444';
+    ctx.lineWidth = Math.max(2, 4 * scale);
+    ctx.stroke();
+    ctx.restore();
+
+    // Right Column Top: Video / Photo Box
+    const rightGap = Math.round(18 * scale);
+    const videoBoxH = Math.round(stageH * 0.56);
+    const flashBoxY = stageTop + videoBoxH + rightGap;
+    const flashBoxH = Math.max(110, stageH - videoBoxH - rightGap);
+
+    drawVideoOrMediaIntoRect(
+      ctx,
+      card,
+      rightX,
+      stageTop,
+      rightW,
+      videoBoxH,
+      rad,
+      options.videoElement,
+      primaryImg,
+      options.fallbackCanvas
+    );
+    ctx.save();
+    drawRoundedRectPath(ctx, rightX, stageTop, rightW, videoBoxH, rad);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2, 3.5 * scale);
+    ctx.stroke();
+    ctx.restore();
+
+    // Right Column Bottom: Animated Flash + Headline Box
+    const pulse = 0.85 + 0.15 * Math.sin((timestamp / 1000) * 5.5);
+    const tagH = Math.round(46 * scale);
+    ctx.save();
+    drawRoundedRectPath(ctx, rightX, flashBoxY, rightW, flashBoxH, rad);
+    ctx.fillStyle = cg.cardBgColor || '#0b0c12';
+    ctx.fill();
+    ctx.strokeStyle = cg.cardBorderColor || '#ef4444';
+    ctx.lineWidth = Math.max(2, 3.5 * scale);
+    ctx.stroke();
+
+    // Top Animated Flash Strip
+    ctx.fillStyle = cg.flashBoxBg || '#facc15';
+    ctx.globalAlpha = pulse;
+    drawRoundedRectPath(ctx, rightX + 8 * scale, flashBoxY + 8 * scale, rightW - 16 * scale, tagH, 8 * scale);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = cg.flashBoxColor || '#09090b';
+    ctx.font = `900 ${Math.max(14, Math.round(24 * scale))}px "Montserrat", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      `⚡ ${(cg.flashBoxText || 'BREAKING FLASH').toUpperCase()}`,
+      rightX + rightW / 2,
+      flashBoxY + 8 * scale + tagH / 2 + 1,
+      rightW - 32 * scale
+    );
+    ctx.restore();
+
+    drawAnimatedMultilineText(
+      ctx,
+      headlineStr,
+      rightX + Math.round(16 * scale),
+      flashBoxY + tagH + Math.round(12 * scale),
+      rightW - Math.round(32 * scale),
+      flashBoxH - tagH - Math.round(20 * scale),
+      { ...cg, fontSize: Math.min(46, cg.fontSize || 42) },
+      scale,
+      timestamp,
+      slide.slideElapsedMs,
+      { textColor: cg.cardTextColor || '#ffffff', ignoreVerticalPadding: true }
+    );
+
+    drawLocationAndLiveBadges(
+      ctx,
+      cg,
+      vx,
+      vy,
+      vw,
+      vh,
+      scale,
+      timestamp,
+      tickerH + Math.round(18 * scale)
+    );
+    drawBottomTickerBar(ctx, blackCg, vx, vy, vw, vh, timestamp, false);
+    ctx.restore();
+    return;
+  }
+
+  // =========================================================================
+  // TEMPLATE 5C: CUSTOM CG MAKER TEMPLATE (Multi-Layer Z-Ordered Engine)
+  // =========================================================================
+  if (tpl === 'custom_cg' && card.customCgTemplate && Array.isArray(card.customCgTemplate.layers)) {
+    const customTpl = card.customCgTemplate;
+    // Background Fill + Vector Pattern
+    ctx.save();
+    const bgG = ctx.createLinearGradient(vx, vy, vx + vw, vy + vh);
+    bgG.addColorStop(0, customTpl.backgroundColor || cg.bgColor1 || '#050507');
+    bgG.addColorStop(1, customTpl.backgroundColor2 || cg.bgColor2 || customTpl.backgroundColor || '#14151c');
+    ctx.fillStyle = bgG;
+    ctx.fillRect(vx, vy, vw, vh);
+    ctx.restore();
+
+    const tplVecPat = customTpl.vectorPattern || cg.vectorPattern || 'none';
+    if (tplVecPat && tplVecPat !== 'none') {
+      drawAnimatedVectorPattern(
+        ctx,
+        tplVecPat,
+        customTpl.vectorAccentColor || cg.cardBorderColor || '#facc15',
+        vx,
+        vy,
+        vw,
+        vh,
+        timestamp,
+        Boolean(options.lowResourceMode)
+      );
+    }
+
+    const resolveBoundText = (layer: NewsCardCgLayer): string => {
+      const bind = layer.binding || 'none';
+      let raw = layer.text || '';
+      if (bind === 'headline') raw = headlineStr || raw;
+      else if (bind === 'subHeadline') raw = subHeadlineStr || raw;
+      else if (bind === 'flash') raw = cg.flashBoxText || subHeadlineStr || raw;
+      else if (bind === 'headerLeft') raw = cg.headerLeftText || raw;
+      else if (bind === 'headerRight') raw = cg.headerRightText || raw;
+      else if (bind === 'location') raw = cg.locationText || raw;
+      else if (bind === 'reporter') raw = cg.reporterName || raw;
+      else if (bind === 'ticker') raw = cg.bottomBarText || raw;
+      else if (bind === 'brandFooter') raw = cg.brandFooterText || raw;
+
+      const tCase = layer.textCase || 'original';
+      if (tCase === 'upper') return raw.toUpperCase();
+      if (tCase === 'lower') return raw.toLowerCase();
+      if (tCase === 'title') {
+        return raw.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+      }
+      return raw;
+    };
+
+    const sortedLayers = [...customTpl.layers]
+      .filter((l) => l && l.visible !== false)
+      .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+
+    for (const layer of sortedLayers) {
+      const lx = vx + layer.x * scale;
+      const ly = vy + layer.y * scale;
+      const lw = Math.max(4, layer.w * scale);
+      const lh = Math.max(4, layer.h * scale);
+      const lRad = Math.round((layer.borderRadius || 0) * scale);
+
+      ctx.save();
+      ctx.globalAlpha = typeof layer.opacity === 'number' ? Math.max(0, Math.min(1, layer.opacity)) : 1;
+
+      if (layer.flipH || layer.flipV) {
+        const cx = lx + lw / 2;
+        const cy = ly + lh / 2;
+        ctx.translate(cx, cy);
+        ctx.scale(layer.flipH ? -1 : 1, layer.flipV ? -1 : 1);
+        ctx.translate(-cx, -cy);
+      }
+
+      // Layer In/Out Entrance Effect
+      const animSpeed = Math.max(0.3, layer.animSpeed || 1);
+      const enterT = Math.min(1, Math.max(0, (slide.slideElapsedMs * animSpeed) / 600));
+      if (layer.inEffect === 'fade') {
+        ctx.globalAlpha *= enterT;
+      } else if (layer.inEffect === 'slide_left') {
+        ctx.translate(-(1 - Math.pow(enterT, 0.5)) * lw * 0.45, 0);
+        ctx.globalAlpha *= enterT;
+      } else if (layer.inEffect === 'slide_right') {
+        ctx.translate((1 - Math.pow(enterT, 0.5)) * lw * 0.45, 0);
+        ctx.globalAlpha *= enterT;
+      } else if (layer.inEffect === 'slide_up') {
+        ctx.translate(0, (1 - Math.pow(enterT, 0.5)) * lh * 0.45);
+        ctx.globalAlpha *= enterT;
+      } else if (layer.inEffect === 'zoom') {
+        const sc = 0.7 + 0.3 * enterT;
+        const cx = lx + lw / 2;
+        const cy = ly + lh / 2;
+        ctx.translate(cx, cy);
+        ctx.scale(sc, sc);
+        ctx.translate(-cx, -cy);
+      } else if (layer.inEffect === 'flash_pulse') {
+        const p = 0.8 + 0.2 * Math.sin((timestamp / 1000) * 5 * animSpeed);
+        ctx.globalAlpha *= p;
+      }
+
+      if (layer.type === 'vector_bg') {
+        drawAnimatedVectorPattern(
+          ctx,
+          layer.vectorPattern || 'world_dots',
+          layer.vectorAccentColor || layer.fillColor || '#facc15',
+          lx,
+          ly,
+          lw,
+          lh,
+          timestamp,
+          Boolean(options.lowResourceMode)
+        );
+      } else if (layer.type === 'shape' || layer.type === 'flash_box') {
+        const isFlash = layer.type === 'flash_box';
+        if (layer.shadowEnabled) {
+          ctx.shadowColor = layer.shadowColor || 'rgba(0,0,0,0.65)';
+          ctx.shadowBlur = 18 * scale;
+          ctx.shadowOffsetY = 6 * scale;
+        }
+        const gFill = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+        gFill.addColorStop(0, layer.fillColor || (isFlash ? '#facc15' : '#111827'));
+        gFill.addColorStop(1, layer.fillColor2 || layer.fillColor || (isFlash ? '#eab308' : '#1f2937'));
+        ctx.fillStyle = gFill;
+
+        if (layer.shapeKind === 'circle') {
+          ctx.beginPath();
+          ctx.ellipse(lx + lw / 2, ly + lh / 2, lw / 2, lh / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          if ((layer.borderWidth || 0) > 0) {
+            ctx.strokeStyle = layer.borderColor || '#ffffff';
+            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+            ctx.stroke();
+          }
+        } else if (layer.shapeKind === 'chevron') {
+          const sk = Math.min(lw * 0.22, 34 * scale);
+          ctx.beginPath();
+          ctx.moveTo(lx, ly);
+          ctx.lineTo(lx + lw - sk, ly);
+          ctx.lineTo(lx + lw, ly + lh / 2);
+          ctx.lineTo(lx + lw - sk, ly + lh);
+          ctx.lineTo(lx, ly + lh);
+          ctx.lineTo(lx + sk * 0.5, ly + lh / 2);
+          ctx.closePath();
+          ctx.fill();
+          if ((layer.borderWidth || 0) > 0) {
+            ctx.strokeStyle = layer.borderColor || '#ffffff';
+            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+            ctx.stroke();
+          }
+        } else {
+          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+          ctx.fill();
+          if ((layer.borderWidth || 0) > 0) {
+            ctx.strokeStyle = layer.borderColor || '#facc15';
+            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+            ctx.stroke();
+          }
+        }
+
+        if (isFlash) {
+          const flashTxt = resolveBoundText(layer);
+          if (flashTxt.trim()) {
+            ctx.shadowBlur = 0;
+            const pulseTxt = layer.flashAnimated ? 0.8 + 0.2 * Math.sin((timestamp / 1000) * 6) : 1;
+            ctx.globalAlpha *= pulseTxt;
+            const lCg: NewsCardCGStyle = {
+              ...cg,
+              fontFamily: layer.fontFamily || cg.fontFamily,
+              fontSize: layer.fontSize || 42,
+              fontBold: layer.fontBold !== false,
+              fontItalic: Boolean(layer.fontItalic),
+              textAlign: layer.textAlign || 'center',
+              cardTextColor: layer.textColor || '#09090b',
+              textEffect: 'flash_pulse',
+              textStrokeWidth: layer.strokeWidth || 0,
+              textStrokeColor: layer.strokeColor || '#000000',
+            };
+            drawAnimatedMultilineText(ctx, flashTxt, lx, ly, lw, lh, lCg, scale, timestamp, slide.slideElapsedMs, {
+              textColor: lCg.cardTextColor,
+              ignoreVerticalPadding: true,
+            });
+          }
+        }
+      } else if (layer.type === 'text' || layer.type === 'breaking_headline') {
+        if (layer.fillColor && layer.fillColor !== 'transparent') {
+          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+          const gFill = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+          gFill.addColorStop(0, layer.fillColor);
+          gFill.addColorStop(1, layer.fillColor2 || layer.fillColor);
+          ctx.fillStyle = gFill;
+          ctx.fill();
+          if ((layer.borderWidth || 0) > 0) {
+            ctx.strokeStyle = layer.borderColor || '#facc15';
+            ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+            ctx.stroke();
+          }
+        }
+        const boundTxt = resolveBoundText(layer);
+        const lCg: NewsCardCGStyle = {
+          ...cg,
+          fontFamily: layer.fontFamily || cg.fontFamily,
+          fontSize: layer.fontSize || (layer.type === 'breaking_headline' ? 54 : 38),
+          fontBold: layer.fontBold !== false,
+          fontItalic: Boolean(layer.fontItalic),
+          lineHeight: layer.lineHeight || 1.35,
+          letterSpacing: layer.letterSpacing || 0,
+          textAlign: layer.textAlign || 'center',
+          cardTextColor: layer.textColor || '#ffffff',
+          textEffect: layer.type === 'breaking_headline' ? (cg.textEffect || 'glitter_shine') : 'glitter_shine',
+          textStrokeWidth: layer.strokeWidth || 0,
+          textStrokeColor: layer.strokeColor || '#000000',
+        };
+        drawAnimatedMultilineText(ctx, boundTxt, lx, ly, lw, lh, lCg, scale, timestamp, slide.slideElapsedMs, {
+          textColor: lCg.cardTextColor,
+          ignoreVerticalPadding: true,
+        });
+      } else if (layer.type === 'video') {
+        const layerMediaUrl = (layer.serverUrl || layer.mediaUrl || '').trim();
+        if (layerMediaUrl) {
+          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+          ctx.clip();
+          const fitMode = layer.mediaFitMode || cg.mediaFitMode || 'cover';
+          if (swfEngine.isSwfUrl(layerMediaUrl, layer.fileName || layer.name)) {
+            const swfCanvas = swfEngine.renderSwfToCanvas(
+              layerMediaUrl,
+              layer.fileName || layer.name || 'VIDEO SWF',
+              timestamp,
+              Math.max(120, Math.round(layer.w)),
+              Math.max(80, Math.round(layer.h)),
+              'fullscreen'
+            );
+            if (swfCanvas && swfCanvas.width > 0 && swfCanvas.height > 0) {
+              drawFittedMedia(ctx, swfCanvas, swfCanvas.width, swfCanvas.height, lx, ly, lw, lh, fitMode);
+            }
+          } else if (isImageUrl(layerMediaUrl, layer.fileName)) {
+            const lImg = options.getImage ? options.getImage(layerMediaUrl, layer.fileName) : null;
+            if (lImg && lImg.complete && lImg.naturalWidth > 0) {
+              drawFittedMedia(ctx, lImg, lImg.naturalWidth, lImg.naturalHeight, lx, ly, lw, lh, fitMode);
+            } else {
+              ctx.fillStyle = '#090d16';
+              ctx.fillRect(lx, ly, lw, lh);
+            }
+          } else {
+            const lVid = options.getVideo ? options.getVideo(layerMediaUrl, layer.fileName) : null;
+            if (lVid && lVid.readyState >= 1 && lVid.videoWidth > 0 && lVid.videoHeight > 0) {
+              drawFittedMedia(ctx, lVid, lVid.videoWidth, lVid.videoHeight, lx, ly, lw, lh, fitMode);
+            } else {
+              ctx.fillStyle = '#050810';
+              ctx.fillRect(lx, ly, lw, lh);
+              ctx.fillStyle = '#94a3b8';
+              ctx.font = `700 ${Math.max(12, Math.round(22 * scale))}px "Montserrat", Arial, sans-serif`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(layer.fileName ? `LOADING ${layer.fileName}` : 'LOADING VIDEO...', lx + lw / 2, ly + lh / 2, lw - 16);
+            }
+          }
+        } else {
+          drawVideoOrMediaIntoRect(
+            ctx,
+            card,
+            lx,
+            ly,
+            lw,
+            lh,
+            lRad,
+            options.videoElement,
+            primaryImg,
+            options.fallbackCanvas
+          );
+        }
+        if ((layer.borderWidth || 0) > 0) {
+          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+          ctx.strokeStyle = layer.borderColor || '#facc15';
+          ctx.lineWidth = Math.max(1.5, (layer.borderWidth || 3) * scale);
+          ctx.stroke();
+        }
+      } else if (layer.type === 'camera') {
+        drawCameraSlotIntoRect(
+          ctx,
+          lx,
+          ly,
+          lw,
+          lh,
+          lRad,
+          layer.mediaFitMode || cg.mediaFitMode || 'fill',
+          effectiveCameraEl,
+          (layer.useChromaScene || card.cameraUseChromaScene) ? effectiveCameraCanvas : null,
+          options.fallbackCanvas,
+          'LIVE CAM'
+        );
+        if ((layer.borderWidth || 0) > 0) {
+          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+          ctx.strokeStyle = layer.borderColor || '#ef4444';
+          ctx.lineWidth = Math.max(1.5, (layer.borderWidth || 3) * scale);
+          ctx.stroke();
+        }
+      } else if (layer.type === 'image' || layer.type === 'image_sequence') {
+        let targetImg: HTMLImageElement | null = null;
+        if (layer.type === 'image_sequence' && Array.isArray(layer.sequenceUrls) && layer.sequenceUrls.length > 0 && options.getImage) {
+          const seqIdx = Math.floor(timestamp / Math.max(80, layer.sequenceIntervalMs || 200)) % layer.sequenceUrls.length;
+          targetImg = options.getImage(layer.sequenceUrls[seqIdx]);
+        } else if ((layer.serverUrl || layer.mediaUrl) && options.getImage) {
+          targetImg = options.getImage(layer.serverUrl || layer.mediaUrl || '', layer.fileName);
+        } else if (secondaryImg) {
+          targetImg = secondaryImg;
+        }
+        drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+        ctx.clip();
+        if (targetImg && targetImg.complete && targetImg.naturalWidth > 0) {
+          drawFittedMedia(ctx, targetImg, targetImg.naturalWidth, targetImg.naturalHeight, lx, ly, lw, lh, layer.mediaFitMode || 'contain');
+        } else {
+          ctx.fillStyle = layer.fillColor || 'rgba(15,23,42,0.85)';
+          ctx.fillRect(lx, ly, lw, lh);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = `700 ${Math.max(12, Math.round(22 * scale))}px "Montserrat", Arial, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(layer.type === 'image_sequence' ? 'IMAGE SEQUENCE' : 'IMAGE SLOT', lx + lw / 2, ly + lh / 2, lw - 16);
+        }
+        if ((layer.borderWidth || 0) > 0) {
+          drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+          ctx.strokeStyle = layer.borderColor || '#ffffff';
+          ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+          ctx.stroke();
+        }
+      } else if (layer.type === 'swf_flash') {
+        const swfUrl = layer.serverUrl || layer.mediaUrl || '';
+        if (swfUrl) {
+          const swfCanvas = swfEngine.renderSwfToCanvas(
+            swfUrl,
+            layer.fileName || layer.name || 'FLASH CG',
+            timestamp,
+            Math.max(120, Math.round(layer.w)),
+            Math.max(80, Math.round(layer.h)),
+            'banner'
+          );
+          if (swfCanvas && swfCanvas.width > 0 && swfCanvas.height > 0) {
+            ctx.drawImage(swfCanvas, lx, ly, lw, lh);
+          }
+        } else {
+          ctx.fillStyle = 'rgba(234, 179, 8, 0.16)';
+          ctx.fillRect(lx, ly, lw, lh);
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = Math.max(1.5, 2 * scale);
+          ctx.strokeRect(lx, ly, lw, lh);
+          ctx.fillStyle = '#facc15';
+          ctx.font = `800 ${Math.max(12, Math.round(22 * scale))}px "Montserrat", Arial, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('SWF FLASH SLOT', lx + lw / 2, ly + lh / 2, lw - 12);
+        }
+      } else if (layer.type === 'ticker') {
+        ctx.fillStyle = layer.fillColor || '#09090b';
+        drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+        ctx.fill();
+        if ((layer.borderWidth || 0) > 0) {
+          ctx.strokeStyle = layer.borderColor || '#facc15';
+          ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.rect(lx + 6 * scale, ly, Math.max(10, lw - 12 * scale), lh);
+        ctx.clip();
+        const tText = resolveBoundText(layer) || 'BREAKING NEWS UPDATES • STAY TUNED';
+        const fStack = quoteCanvasFontStack(layer.fontFamily || cg.fontFamily);
+        const fPx = Math.max(14, Math.round((layer.fontSize || 34) * scale));
+        ctx.font = `${layer.fontBold !== false ? '900' : '600'} ${fPx}px ${fStack}`;
+        ctx.fillStyle = layer.textColor || '#ffffff';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        const spd = Math.max(12, (layer.tickerSpeed ?? cg.bottomBarScrollSpeed ?? 4) * 36) * scale;
+        const dir = layer.tickerDirection || 'left';
+        if (dir === 'up' || dir === 'down') {
+          const lines = wrapTextLines(ctx, tText, Math.max(80, lw - 24 * scale));
+          const stepH = fPx * 1.45;
+          const totalH = Math.max(lh, lines.length * stepH + 60 * scale);
+          const off = ((timestamp / 1000) * spd * 0.5) % totalH;
+          lines.forEach((ln, li) => {
+            const py = dir === 'up' ? ly + lh - off + li * stepH : ly - totalH + off + li * stepH;
+            ctx.fillText(ln, lx + 16 * scale, py);
+          });
+        } else {
+          const metric = Math.max(lw * 0.65, ctx.measureText(tText).width + 140 * scale);
+          const off = ((timestamp / 1000) * spd) % metric;
+          if (dir === 'right') {
+            for (let rx = lx - metric + off; rx < lx + lw + metric; rx += metric) {
+              ctx.fillText(tText, rx, ly + lh / 2 + 1);
+            }
+          } else {
+            for (let rx = lx - off; rx < lx + lw + metric; rx += metric) {
+              ctx.fillText(tText, rx, ly + lh / 2 + 1);
+            }
+          }
+        }
+      } else if (layer.type === 'clock') {
+        drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad);
+        ctx.fillStyle = layer.fillColor || '#09090b';
+        ctx.fill();
+        if ((layer.borderWidth || 0) > 0) {
+          ctx.strokeStyle = layer.borderColor || '#facc15';
+          ctx.lineWidth = Math.max(1, (layer.borderWidth || 2) * scale);
+          ctx.stroke();
+        }
+        const now = new Date();
+        const fmt = layer.clockFormat || 'hh:mm AM';
+        const timeStr =
+          fmt === 'HH:mm:ss'
+            ? now.toLocaleTimeString('en-GB', { hour12: false })
+            : fmt === 'DD MMM hh:mm'
+              ? `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} ${now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`
+              : now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        ctx.fillStyle = layer.textColor || '#ffffff';
+        ctx.font = `900 ${Math.max(13, Math.round((layer.fontSize || 30) * scale))}px "Montserrat", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(timeStr, lx + lw / 2, ly + lh / 2 + 1, lw - 12 * scale);
+      } else if (layer.type === 'location') {
+        const locStr = resolveBoundText(layer) || cg.locationText || 'Salem';
+        drawRoundedRectPath(ctx, lx, ly, lw, lh, lRad || 8 * scale);
+        ctx.fillStyle = layer.fillColor || cg.locationBgColor || '#dc2626';
+        ctx.fill();
+        ctx.fillStyle = layer.textColor || '#ffffff';
+        ctx.font = `800 ${Math.max(12, Math.round((layer.fontSize || 28) * scale))}px ${quoteCanvasFontStack(layer.fontFamily || cg.fontFamily)}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`📍 ${locStr}`, lx + lw / 2, ly + lh / 2 + 1, lw - 16 * scale);
+      } else if (layer.type === 'logo') {
+        const logoCardCg: NewsCardCGStyle = {
+          ...cg,
+          showLogoBadge: true,
+          logoUrl: layer.serverUrl || layer.mediaUrl || cg.logoUrl || options.fallbackChannelLogoUrl || '',
+        };
+        drawTopLogoCard(ctx, logoCardCg, lx, ly, lw, lh, options.getImage, options.fallbackChannelLogoUrl);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
     return;
   }

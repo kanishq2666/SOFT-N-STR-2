@@ -55,7 +55,8 @@ import {
   startVlcLiveHttpRelay,
   transcodeWithVlcToMp4,
 } from './src/server/mediaEngine';
-import type { MediaProbeMetadata, OutputScalingPreset, YouTubeQueueItem } from './src/types/playout';
+import type { MediaProbeMetadata, NewsCardCustomCgTemplate, OutputScalingPreset, YouTubeQueueItem } from './src/types/playout';
+import { createStarterCustomCgTemplates } from './src/utils/newsCardEngine';
 
 const execFileAsync = promisify(execFile);
 
@@ -70,6 +71,7 @@ const uploadsDirResolved = path.resolve(uploadsDir);
 const stateFilePath = path.join(dataDir, 'ashoka_playout_state.json');
 const cgStateFilePath = path.join(dataDir, 'ashoka_cg_state.json');
 const newsBannerPresetsFilePath = path.join(dataDir, 'news_banner_presets.json');
+const newsCardCgTemplatesFilePath = path.join(dataDir, 'news_card_cg_templates.json');
 const mediaRegistryPath = path.join(dataDir, 'media_registry.json');
 
 try {
@@ -464,9 +466,9 @@ function repairChannelMediaUrls(
               cards: Array.isArray(ncp.cards)
                 ? ncp.cards.map((card: any) => ({
                     ...card,
-                    videoUrl: fixCardUrl(card.videoUrl),
-                    imageUrl: fixCardUrl(card.imageUrl),
-                    secondaryMediaUrl: fixCardUrl(card.secondaryMediaUrl),
+                    videoUrl: fixCardUrl(card.serverUrl || card.videoUrl),
+                    imageUrl: fixCardUrl(card.imageServerUrl || card.imageUrl),
+                    secondaryMediaUrl: fixCardUrl(card.secondaryMediaServerUrl || card.secondaryMediaUrl),
                     bgmUrl: fixCardUrl(card.bgmUrl),
                     mediaPlaylist: Array.isArray(card.mediaPlaylist)
                       ? card.mediaPlaylist.map((v: any) => ({
@@ -481,6 +483,21 @@ function repairChannelMediaUrls(
                           logoUrl: fixCardUrl(card.cg.logoUrl),
                         }
                       : card.cg,
+                    customCgTemplate: card.customCgTemplate
+                      ? {
+                          ...card.customCgTemplate,
+                          layers: Array.isArray(card.customCgTemplate.layers)
+                            ? card.customCgTemplate.layers.map((lyr: any) => ({
+                                ...lyr,
+                                mediaUrl: fixCardUrl(lyr.serverUrl || lyr.mediaUrl),
+                                serverUrl: fixCardUrl(lyr.serverUrl || lyr.mediaUrl),
+                                sequenceUrls: Array.isArray(lyr.sequenceUrls)
+                                  ? lyr.sequenceUrls.map((su: string) => fixCardUrl(su))
+                                  : lyr.sequenceUrls,
+                              }))
+                            : card.customCgTemplate.layers,
+                        }
+                      : card.customCgTemplate,
                   }))
                 : ncp.cards,
             };
@@ -1263,6 +1280,7 @@ app.get(['/api/playout/state', '/api/playout/load'], (_req: Request, res: Respon
 // 2a-live. High-speed real-time live sync bridge for 2nd Display / isolated kiosk profiles
 let livePlayoutSyncSnapshot: any = null;
 let lastLiveSyncSeq = 0;
+let lastLiveSyncHostSessionId = '';
 
 // Cross-process WebRTC signaling & Display 2 open/closed status bridge (for isolated WebView2 profiles)
 interface RtcSignalEnvelope {
@@ -1278,6 +1296,11 @@ let displayOutputStatus: { open: boolean; updatedAtMs: number } = {
   open: false,
   updatedAtMs: 0,
 };
+let relayedCameraFrame: { dataUrl: string; updatedAtMs: number; seq: number } = {
+  dataUrl: '',
+  updatedAtMs: 0,
+  seq: 0,
+};
 
 app.post('/api/display/status', (req: Request, res: Response) => {
   try {
@@ -1291,6 +1314,48 @@ app.post('/api/display/status', (req: Request, res: Response) => {
 
 app.get('/api/display/status', (_req: Request, res: Response) => {
   res.json(displayOutputStatus);
+});
+
+app.post('/api/display/camera-frame', (req: Request, res: Response) => {
+  try {
+    if (req.body?.active === false) {
+      relayedCameraFrame = { dataUrl: '', updatedAtMs: 0, seq: relayedCameraFrame.seq };
+      res.json({ ok: true, active: false });
+      return;
+    }
+    const raw = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+    const isAllowedImg =
+      raw.startsWith('data:image/jpeg;base64,') || raw.startsWith('data:image/webp;base64,');
+    if (!isAllowedImg || raw.length > 750_000) {
+      res.json({ ok: false });
+      return;
+    }
+    const nextSeq = relayedCameraFrame.seq + 1;
+    relayedCameraFrame = { dataUrl: raw, updatedAtMs: Date.now(), seq: nextSeq };
+    res.json({ ok: true, seq: nextSeq });
+  } catch {
+    res.json({ ok: false });
+  }
+});
+
+app.get('/api/display/camera-frame', (req: Request, res: Response) => {
+  const now = Date.now();
+  if (!relayedCameraFrame.dataUrl || now - relayedCameraFrame.updatedAtMs > 4000) {
+    relayedCameraFrame.dataUrl = '';
+    res.json({ active: false, seq: 0 });
+    return;
+  }
+  const sinceSeq = Number(req.query.sinceSeq || 0) || 0;
+  if (sinceSeq > 0 && sinceSeq === relayedCameraFrame.seq) {
+    res.json({ active: true, unchanged: true, seq: relayedCameraFrame.seq });
+    return;
+  }
+  res.json({
+    active: true,
+    seq: relayedCameraFrame.seq,
+    updatedAtMs: relayedCameraFrame.updatedAtMs,
+    dataUrl: relayedCameraFrame.dataUrl,
+  });
 });
 
 app.post('/api/rtc/signal', (req: Request, res: Response) => {
@@ -1344,13 +1409,28 @@ app.post('/api/playout/live-sync', (req: Request, res: Response) => {
   try {
     if (req.body && req.body.channel) {
       const incomingSeq = typeof req.body.syncSeq === 'number' ? req.body.syncSeq : 0;
-      if (incomingSeq > 2 && lastLiveSyncSeq > 0 && incomingSeq < lastLiveSyncSeq) {
+      const incomingSessionId =
+        typeof req.body.hostSessionId === 'string' ? req.body.hostSessionId.trim() : '';
+      const isNewHostSession =
+        (incomingSessionId && incomingSessionId !== lastLiveSyncHostSessionId) ||
+        (incomingSeq > 0 && incomingSeq <= 5 && lastLiveSyncSeq > 10) ||
+        (incomingSeq > 0 && lastLiveSyncSeq - incomingSeq > 25);
+
+      if (isNewHostSession) {
+        if (incomingSessionId) {
+          lastLiveSyncHostSessionId = incomingSessionId;
+        }
+        lastLiveSyncSeq = incomingSeq;
+      } else if (incomingSeq > 2 && lastLiveSyncSeq > 0 && incomingSeq < lastLiveSyncSeq) {
         res.json({ ok: true, ignoredStale: true });
         return;
-      }
-      if (incomingSeq > 0) {
+      } else if (incomingSeq > 0) {
+        if (incomingSessionId && !lastLiveSyncHostSessionId) {
+          lastLiveSyncHostSessionId = incomingSessionId;
+        }
         lastLiveSyncSeq = incomingSeq;
       }
+
       const repairedWrapper = repairChannelMediaUrls(
         { channels: [req.body.channel] },
         { keepActiveLiveState: true }
@@ -1496,6 +1576,75 @@ app.delete('/api/news-banner/presets/:id', (req: Request, res: Response) => {
     res.json({ success: true, presets: updated });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message || 'Failed to delete preset' });
+  }
+});
+
+function loadNewsCardCgTemplates(): NewsCardCustomCgTemplate[] {
+  try {
+    if (fs.existsSync(newsCardCgTemplatesFilePath)) {
+      const parsed = JSON.parse(fs.readFileSync(newsCardCgTemplatesFilePath, 'utf-8'));
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {}
+  const starters = createStarterCustomCgTemplates('');
+  saveNewsCardCgTemplates(starters);
+  return starters;
+}
+
+function saveNewsCardCgTemplates(list: NewsCardCustomCgTemplate[]) {
+  try {
+    writeJsonAtomic(newsCardCgTemplatesFilePath, JSON.stringify(list, null, 2));
+  } catch {}
+}
+
+app.get('/api/news-card-cg/templates', (_req: Request, res: Response) => {
+  res.json({ success: true, templates: loadNewsCardCgTemplates() });
+});
+
+app.post('/api/news-card-cg/templates', (req: Request, res: Response) => {
+  try {
+    const rawTpl = req.body?.template as NewsCardCustomCgTemplate | undefined;
+    const name = String(rawTpl?.name || req.body?.name || '').trim();
+    if (!rawTpl || !name || !Array.isArray(rawTpl.layers)) {
+      res.status(400).json({ success: false, error: 'CG Template name and layers are required' });
+      return;
+    }
+    const existing = loadNewsCardCgTemplates();
+    const nowIso = new Date().toISOString();
+    const id =
+      String(rawTpl.id || req.body?.id || '').trim() ||
+      `cg_tpl_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const record: NewsCardCustomCgTemplate = {
+      ...rawTpl,
+      id,
+      name,
+      isDefault: Boolean(rawTpl.isDefault),
+      createdAt: rawTpl.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    const existsIdx = existing.findIndex((t) => t.id === id);
+    const updated =
+      existsIdx >= 0
+        ? existing.map((t, idx) => (idx === existsIdx ? record : t))
+        : [record, ...existing];
+    saveNewsCardCgTemplates(updated.slice(0, 80));
+    res.json({ success: true, template: record, templates: updated.slice(0, 80) });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed to save CG template' });
+  }
+});
+
+app.delete('/api/news-card-cg/templates/:id', (req: Request, res: Response) => {
+  try {
+    const targetId = decodeURIComponent(String(req.params.id || '')).trim();
+    const existing = loadNewsCardCgTemplates();
+    const updated = existing.filter((t) => t.id !== targetId);
+    saveNewsCardCgTemplates(updated);
+    res.json({ success: true, templates: updated });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Failed to delete CG template' });
   }
 });
 
@@ -3302,8 +3451,20 @@ async function startServer() {
   }, 30 * 60 * 1000);
   cacheMaintenanceTimer.unref();
 
+  const rtcPruneTimer = setInterval(() => {
+    const now = Date.now();
+    while (rtcSignalQueue.length > 0 && now - rtcSignalQueue[0].createdAtMs > 30000) {
+      rtcSignalQueue.shift();
+    }
+    if (relayedCameraFrame.dataUrl && now - relayedCameraFrame.updatedAtMs > 10000) {
+      relayedCameraFrame.dataUrl = '';
+    }
+  }, 30 * 1000);
+  rtcPruneTimer.unref();
+
   const shutdownFfmpeg = () => {
     clearInterval(cacheMaintenanceTimer);
+    clearInterval(rtcPruneTimer);
     killAllActiveFfmpeg();
   };
   process.once('SIGINT', shutdownFfmpeg);

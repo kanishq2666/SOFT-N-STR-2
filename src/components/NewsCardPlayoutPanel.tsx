@@ -8,6 +8,7 @@ import {
   Plus,
   Trash2,
   Copy,
+  Download,
   ArrowUp,
   ArrowDown,
   Music,
@@ -34,10 +35,17 @@ import {
   Pencil,
   Radio,
   Link,
+  Layers,
+  Wand2,
+  Palette,
 } from 'lucide-react';
 import {
+  LiveInputConfig,
+  LiveOverlayMode,
+  LiveSceneConfig,
   NewsCardBgEffect,
   NewsCardCGStyle,
+  NewsCardCustomCgTemplate,
   NewsCardItem,
   NewsCardMediaClip,
   NewsCardPlayoutConfig,
@@ -45,19 +53,28 @@ import {
   NewsCardTemplateId,
   NewsCardTextEffect,
   NewsCardTextSlide,
+  NewsCardVectorPattern,
   TVChannel,
 } from '../types/playout';
 import {
+  NEWS_CARD_6_COLOR_PRESETS,
   NEWS_CARD_BG_EFFECTS,
   NEWS_CARD_TEMPLATES,
   NEWS_CARD_TEXT_EFFECTS,
+  NEWS_CARD_VECTOR_PATTERNS,
   computeEffectiveNewsCardDurationSec,
   createDefaultNewsCard,
   createDefaultNewsCardCG,
+  createStarterCustomCgTemplates,
+  exportNewsCgTemplateJson,
+  loadLocalSavedNewsCgTemplates,
+  mergeNewsCgTemplateLists,
   mergeNewsCardPlayoutConfig,
+  normalizeImportedNewsCgTemplate,
   normalizeTemplateId,
   renderNewsCardFrame,
   resolveActiveNewsCardMedia,
+  saveLocalSavedNewsCgTemplates,
 } from '../utils/newsCardEngine';
 import {
   extractYouTubePlaylistId,
@@ -71,6 +88,11 @@ import {
   saveMediaToOfflineVault,
 } from '../services/offlineMediaVault';
 import { ALL_VIDEO_AND_SWF_ACCEPT } from '../services/swfEngine';
+import { liveSceneCompositor } from '../services/liveSceneCompositor';
+import { videoGenerator } from '../services/videoGenerator';
+import { createDefaultLiveSceneConfig } from '../utils/liveSceneHelpers';
+import { NewsCardCgMakerModal } from './NewsCardCgMakerModal';
+import { LiveCgSceneStudioModal } from './LiveCgSceneStudioModal';
 
 interface NewsCardPlayoutPanelProps {
   channel: TVChannel;
@@ -85,6 +107,7 @@ interface NewsCardPlayoutPanelProps {
   onNextNewsCard: () => void;
   onPrevNewsCard: () => void;
   onStartCameraCapture?: (deviceId?: string, keepNewsCardActive?: boolean) => void;
+  onUpdateLiveInput?: (partial: Partial<LiveInputConfig>) => void;
   onSaveChannel?: () => void;
 }
 
@@ -162,6 +185,9 @@ const DUAL_VISUAL_TEMPLATES = new Set<NewsCardTemplateId>([
   'polimer_white',
   'polimer_red',
   'sun_dual_video',
+  'video_camera_split_black',
+  'camera_video_flash_black',
+  'custom_cg',
 ]);
 
 const REPORTER_TEMPLATES = new Set<NewsCardTemplateId>([
@@ -205,6 +231,7 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
   onNextNewsCard,
   onPrevNewsCard,
   onStartCameraCapture,
+  onUpdateLiveInput,
   onSaveChannel,
 }) => {
   const chLogoCfg = channel.graphics?.channelLogo;
@@ -236,9 +263,20 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
   const [ytStatusMsg, setYtStatusMsg] = useState('');
   const [hlsInputUrl, setHlsInputUrl] = useState('');
   const [hlsStatusMsg, setHlsStatusMsg] = useState('');
+  const [showCgMakerModal, setShowCgMakerModal] = useState(false);
+  const [showChromaStudioModal, setShowChromaStudioModal] = useState(false);
+  const [savedCgTemplates, setSavedCgTemplates] = useState<NewsCardCustomCgTemplate[]>(() =>
+    mergeNewsCgTemplateLists(
+      loadLocalSavedNewsCgTemplates(),
+      [],
+      createStarterCustomCgTemplates(channelLogoUrl)
+    )
+  );
+  const [cgImportNotice, setCgImportNotice] = useState('');
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const previewCameraRef = useRef<HTMLVideoElement | null>(null);
   const previewImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const defaultBgmInputRef = useRef<HTMLInputElement | null>(null);
   const cardBgmInputRef = useRef<HTMLInputElement | null>(null);
@@ -252,6 +290,7 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
   const playlistPromoInputRef = useRef<HTMLInputElement | null>(null);
   const batchVideosInputRef = useRef<HTMLInputElement | null>(null);
   const customFontInputRef = useRef<HTMLInputElement | null>(null);
+  const importCgTemplateInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
     fonts: systemFonts,
@@ -289,11 +328,69 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
       .catch(() => {});
   }, [activeLiveStream]);
 
-  // Attach live video / mediaPlaylist clip / camera to mini preview video element
+  const refreshSavedCgTemplates = async () => {
+    const starters = createStarterCustomCgTemplates(channelLogoUrl);
+    try {
+      const resp = await fetch('/api/news-card-cg/templates');
+      if (!resp.ok) return;
+      const data = await resp.json().catch(() => null);
+      if (Array.isArray(data?.templates) && data.templates.length > 0) {
+        const merged = mergeNewsCgTemplateLists(
+          data.templates,
+          loadLocalSavedNewsCgTemplates(),
+          starters
+        );
+        setSavedCgTemplates(merged);
+        saveLocalSavedNewsCgTemplates(merged);
+      }
+    } catch {
+      const localOnly = mergeNewsCgTemplateLists(loadLocalSavedNewsCgTemplates(), [], starters);
+      if (localOnly.length > 0) setSavedCgTemplates(localOnly);
+    }
+  };
+
+  useEffect(() => {
+    refreshSavedCgTemplates();
+  }, [channelLogoUrl]);
+
+  // Attach live video / mediaPlaylist clip / camera to mini preview video & camera elements
   useEffect(() => {
     const v = previewVideoRef.current;
+    const camEl = previewCameraRef.current;
     if (!v || !selectedCard) return;
     const resolved = resolveActiveNewsCardMedia(selectedCard);
+    const tplId = normalizeTemplateId(selectedCard.template);
+    const needsCameraBox =
+      resolved.kind === 'camera' ||
+      Boolean(selectedCard.cameraEnabled) ||
+      tplId === 'video_camera_split_black' ||
+      tplId === 'camera_video_flash_black' ||
+      (tplId === 'custom_cg' &&
+        Boolean(selectedCard.customCgTemplate?.layers?.some((l) => l.type === 'camera' && l.visible !== false)));
+
+    if (camEl) {
+      if (needsCameraBox && activeLiveStream) {
+        if (camEl.srcObject !== activeLiveStream) {
+          camEl.removeAttribute('src');
+          camEl.srcObject = activeLiveStream;
+        }
+        camEl.muted = true;
+        camEl.play().catch(() => {});
+      } else if (camEl.srcObject) {
+        camEl.srcObject = null;
+      }
+    }
+
+    if (needsCameraBox && selectedCard.cameraUseChromaScene) {
+      if (!liveSceneCompositor.hasActiveLiveConfig()) {
+        liveSceneCompositor.setConfig(
+          channel.liveInput?.sceneConfig ||
+            createDefaultLiveSceneConfig(
+              selectedCard.cameraDeviceId || channel.liveInput?.cameraDeviceId
+            )
+        );
+      }
+    }
 
     if (resolved.kind === 'camera' && activeLiveStream) {
       if (v.srcObject !== activeLiveStream) {
@@ -325,11 +422,17 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
     }
   }, [
     selectedCard?.id,
+    selectedCard?.template,
+    selectedCard?.cameraEnabled,
+    selectedCard?.cameraUseChromaScene,
+    selectedCard?.customCgTemplate,
     selectedMedia.kind,
     selectedMedia.url,
     selectedMedia.serverUrl,
     selectedMedia.clipIndex,
     activeLiveStream,
+    channel.id,
+    channel.liveInput?.sceneConfig,
   ]);
 
   // Live 30fps mini CG canvas preview loop
@@ -364,9 +467,12 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
       const secImgEl = resolved.secondaryUrl ? getImage(resolved.secondaryUrl) : null;
       renderNewsCardFrame(ctx, selectedCard, 0, 0, canvas.width, canvas.height, ts, {
         videoElement: previewVideoRef.current,
+        cameraVideoElement: previewCameraRef.current,
+        cameraCanvas: selectedCard.cameraUseChromaScene ? liveSceneCompositor.getLiveCanvas() : null,
         imageElement: imgEl,
         secondaryImageElement: secImgEl,
         getImage,
+        getVideo: (u, hint) => videoGenerator.getOrLoadCgVideo(u, hint, true),
         fallbackChannelLogoUrl: channelLogoUrl,
         cardStartedAt: previewAnimEpoch,
       });
@@ -419,9 +525,18 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
         : selectedCard.sourceType === 'card_only'
           ? 'video'
           : selectedCard.sourceType;
+    const isCameraSplitTpl =
+      safeTpl === 'video_camera_split_black' || safeTpl === 'camera_video_flash_black';
+    const nextCustomCg =
+      safeTpl === 'custom_cg'
+        ? selectedCard.customCgTemplate || savedCgTemplates[0] || createStarterCustomCgTemplates(channelLogoUrl)[0]
+        : selectedCard.customCgTemplate;
     updateSelectedCard({
       template: safeTpl,
       sourceType: nextSource,
+      cameraEnabled: isCameraSplitTpl ? true : selectedCard.cameraEnabled,
+      customCgTemplate: nextCustomCg,
+      customCgTemplateId: nextCustomCg?.id || selectedCard.customCgTemplateId,
       bgmEnabled: safeTpl === 'full_breaking' ? true : selectedCard.bgmEnabled,
       cg: nextCg,
     });
@@ -532,8 +647,11 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
       updateCardById(cardId, (c) => ({
         ...c,
         serverUrl,
+        videoUrl: c.videoUrl === blobUrl || !c.videoUrl ? serverUrl : c.videoUrl,
         mediaPlaylist: (c.mediaPlaylist || []).map((m) =>
-          m.id === clipId ? { ...m, serverUrl } : m
+          m.id === clipId
+            ? { ...m, serverUrl, url: m.url === blobUrl || !m.url ? serverUrl : m.url }
+            : m
         ),
       }));
       setUploadingTag('');
@@ -572,6 +690,7 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
           ...c,
           sourceType: 'video',
           videoUrl: blobUrl,
+          serverUrl: '',
           videoFileName: fileName,
           vaultId,
           mediaPlaylist: nextPlaylist,
@@ -596,9 +715,12 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
     const { blobUrl, vaultId, fileName } = uploadMediaInBackground(file, (serverUrl) => {
       updateCardById(cardId, (c) => ({
         ...c,
-        imageUrl: c.imageUrl === blobUrl ? serverUrl : c.imageUrl,
+        imageServerUrl: serverUrl,
+        imageUrl: c.imageUrl === blobUrl || !c.imageUrl ? serverUrl : c.imageUrl,
         mediaPlaylist: (c.mediaPlaylist || []).map((m) =>
-          m.id === clipId ? { ...m, serverUrl, url: m.url === blobUrl ? serverUrl : m.url } : m
+          m.id === clipId
+            ? { ...m, serverUrl, url: m.url === blobUrl || !m.url ? serverUrl : m.url }
+            : m
         ),
       }));
       setUploadingTag('');
@@ -626,6 +748,7 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
           ...c,
           sourceType: 'image',
           imageUrl: blobUrl,
+          imageServerUrl: '',
           imageFileName: fileName,
           mediaPlaylist: nextPlaylist,
           activeMediaIndex: 0,
@@ -645,7 +768,9 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
     const { blobUrl, fileName } = uploadMediaInBackground(file, (serverUrl) => {
       updateCardById(cardId, (c) => ({
         ...c,
-        secondaryMediaUrl: c.secondaryMediaUrl === blobUrl ? serverUrl : c.secondaryMediaUrl,
+        secondaryMediaServerUrl: serverUrl,
+        secondaryMediaUrl:
+          c.secondaryMediaUrl === blobUrl || !c.secondaryMediaUrl ? serverUrl : c.secondaryMediaUrl,
       }));
       setUploadingTag('');
     });
@@ -1090,6 +1215,19 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
           e.currentTarget.play().catch(() => {});
         }}
       />
+      <video
+        ref={previewCameraRef}
+        className="fixed -left-[9999px] top-0 w-16 h-9 opacity-0 pointer-events-none"
+        playsInline
+        autoPlay
+        muted
+        onLoadedMetadata={(e) => {
+          e.currentTarget.play().catch(() => {});
+        }}
+        onCanPlay={(e) => {
+          e.currentTarget.play().catch(() => {});
+        }}
+      />
 
       {/* TOP TRANSPORT & BGM BAR */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#0b0f19] border-b border-[#1f293d]">
@@ -1165,6 +1303,24 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowCgMakerModal(true)}
+            className="px-2.5 py-1.5 rounded bg-indigo-700 hover:bg-indigo-600 border border-indigo-400/50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            title="Open Full Broadcast News Card CG Maker Studio"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            <span>CG Maker Studio</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowChromaStudioModal(true)}
+            className="px-2.5 py-1.5 rounded bg-teal-700 hover:bg-teal-600 border border-teal-400/50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            title="Open Chroma Key & Live CG Scene Studio for News Card Camera Box"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Chroma Key &amp; CG</span>
+          </button>
           <button
             type="button"
             onClick={() => batchVideosInputRef.current?.click()}
@@ -1560,6 +1716,188 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
                     </div>
                   </div>
 
+                  {/* SAVED CG MAKER TEMPLATES (SYSTEM LIBRARY: APPLY / EXPORT / IMPORT / EDIT / DELETE) */}
+                  <div className="p-2.5 rounded bg-[#0c1222] border border-indigo-500/40 space-y-2">
+                    <input
+                      ref={importCgTemplateInputRef}
+                      type="file"
+                      accept=".json,.ashcg,.ashcg.json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const parsed = JSON.parse(await file.text());
+                          const imported = normalizeImportedNewsCgTemplate(parsed);
+                          if (!imported) {
+                            setCgImportNotice('Invalid .ashcg.json template file.');
+                            return;
+                          }
+                          const nextMerged = mergeNewsCgTemplateLists(
+                            [imported],
+                            savedCgTemplates,
+                            createStarterCustomCgTemplates(channelLogoUrl)
+                          );
+                          setSavedCgTemplates(nextMerged);
+                          saveLocalSavedNewsCgTemplates(nextMerged);
+                          updateSelectedCard({
+                            template: 'custom_cg',
+                            customCgTemplateId: imported.id,
+                            customCgTemplate: imported,
+                            cameraEnabled: Boolean(
+                              imported.layers?.some((l) => l.type === 'camera' && l.visible !== false)
+                            ),
+                          });
+                          setPreviewAnimEpoch(Date.now());
+                          await fetch('/api/news-card-cg/templates', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ template: imported }),
+                          }).catch(() => {});
+                          onSaveChannel?.();
+                          setCgImportNotice(`Imported "${imported.name}"!`);
+                          setTimeout(() => setCgImportNotice(''), 2500);
+                        } catch {
+                          setCgImportNotice('Could not read CG template file.');
+                        }
+                      }}
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-bold text-indigo-300 flex items-center gap-1.5">
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span>Saved News Card CG Maker Templates ({savedCgTemplates.length})</span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => importCgTemplateInputRef.current?.click()}
+                          className="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          title="Upload portable CG template (.ashcg.json) from another computer"
+                        >
+                          <Upload className="w-3 h-3" />
+                          <span>Upload CG File</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowCgMakerModal(true)}
+                          className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Open CG Maker Studio</span>
+                        </button>
+                      </div>
+                    </div>
+                    {cgImportNotice && (
+                      <div className="text-[10px] text-amber-300 font-semibold px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30">
+                        {cgImportNotice}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                      {savedCgTemplates.map((tpl) => {
+                        const isAssigned =
+                          normalizeTemplateId(selectedCard.template) === 'custom_cg' &&
+                          (selectedCard.customCgTemplateId === tpl.id ||
+                            selectedCard.customCgTemplate?.id === tpl.id);
+                        return (
+                          <div
+                            key={tpl.id}
+                            className={`p-1.5 rounded border flex items-center justify-between gap-1.5 ${
+                              isAssigned
+                                ? 'bg-indigo-950/60 border-amber-400 text-white'
+                                : 'bg-[#070b15] border-[#212e4a] text-slate-300'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] font-bold truncate">{tpl.name}</div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {tpl.layers?.length || 0} layers · {tpl.vectorPattern || 'none'}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateSelectedCard({
+                                    template: 'custom_cg',
+                                    customCgTemplateId: tpl.id,
+                                    customCgTemplate: tpl,
+                                    cameraEnabled: Boolean(
+                                      tpl.layers?.some((l) => l.type === 'camera' && l.visible !== false)
+                                    ),
+                                  });
+                                  setPreviewAnimEpoch(Date.now());
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white text-[10px] font-bold cursor-pointer"
+                                title="Load this CG template into News Card"
+                              >
+                                Use
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const clean = (tpl.name || 'news_card_cg').trim().replace(/[^a-zA-Z0-9_-]+/g, '_');
+                                  const blob = new Blob([exportNewsCgTemplateJson(tpl)], {
+                                    type: 'application/json',
+                                  });
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement('a');
+                                  a.href = url;
+                                  a.download = `${clean || 'news_card_cg'}.ashcg.json`;
+                                  document.body.appendChild(a);
+                                  a.click();
+                                  document.body.removeChild(a);
+                                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                                }}
+                                className="p-1 rounded bg-[#141e33] hover:bg-indigo-700 text-sky-300 hover:text-white cursor-pointer"
+                                title="Download / Export CG Template File (.ashcg.json)"
+                              >
+                                <Download className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateSelectedCard({
+                                    template: 'custom_cg',
+                                    customCgTemplateId: tpl.id,
+                                    customCgTemplate: tpl,
+                                    cameraEnabled: Boolean(
+                                      tpl.layers?.some((l) => l.type === 'camera' && l.visible !== false)
+                                    ),
+                                  });
+                                  setShowCgMakerModal(true);
+                                }}
+                                className="p-1 rounded bg-[#141e33] hover:bg-[#1e2c4a] text-amber-300 cursor-pointer"
+                                title="Edit in CG Maker Studio"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextLocal = savedCgTemplates.filter((item) => item.id !== tpl.id);
+                                  setSavedCgTemplates(nextLocal);
+                                  saveLocalSavedNewsCgTemplates(nextLocal);
+                                  try {
+                                    await fetch(
+                                      `/api/news-card-cg/templates/${encodeURIComponent(tpl.id)}`,
+                                      { method: 'DELETE' }
+                                    );
+                                    await refreshSavedCgTemplates();
+                                  } catch {}
+                                }}
+                                className="p-1 rounded bg-[#141e33] hover:bg-rose-700 text-slate-300 hover:text-white cursor-pointer"
+                                title="Delete Saved CG Template"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* SOURCE TYPE PICKER */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {(
@@ -1880,6 +2218,82 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {/* SIMULTANEOUS LIVE CAMERA BOX + CHROMA KEY & CG STUDIO */}
+                  <div className="p-2.5 rounded bg-[#0c1424] border border-teal-500/40 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-teal-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedCard.cameraEnabled)}
+                          onChange={(e) => {
+                            const nextVal = e.target.checked;
+                            updateSelectedCard({ cameraEnabled: nextVal });
+                            if (nextVal && onStartCameraCapture) {
+                              onStartCameraCapture(selectedCard.cameraDeviceId || undefined, true);
+                            }
+                          }}
+                          className="accent-teal-400"
+                        />
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Enable Camera Box (Split / Overlay Input)</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowChromaStudioModal(true)}
+                        className="px-2.5 py-1 rounded bg-teal-700 hover:bg-teal-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Layers className="w-3 h-3" />
+                        <span>Open Chroma Key &amp; CG Studio</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={selectedCard.cameraDeviceId || ''}
+                        onChange={(e) => {
+                          const devId = e.target.value;
+                          updateSelectedCard({ cameraDeviceId: devId, cameraEnabled: true });
+                          if (onStartCameraCapture) {
+                            onStartCameraCapture(devId || undefined, true);
+                          }
+                        }}
+                        className="flex-1 min-w-[160px] bg-[#060911] border border-[#273552] rounded px-2 py-1 text-xs text-slate-200"
+                      >
+                        <option value="">Default Camera / HDMI Capture</option>
+                        {videoDevices.map((d, i) => (
+                          <option key={d.deviceId || i} value={d.deviceId}>
+                            {d.label || `Camera Input ${i + 1}`}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSelectedCard({ cameraEnabled: true });
+                          if (onStartCameraCapture) {
+                            onStartCameraCapture(selectedCard.cameraDeviceId || undefined, true);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Start Camera
+                      </button>
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedCard.cameraUseChromaScene)}
+                          onChange={(e) =>
+                            updateSelectedCard({
+                              cameraEnabled: true,
+                              cameraUseChromaScene: e.target.checked,
+                            })
+                          }
+                          className="accent-teal-400"
+                        />
+                        <span>Use Chroma Key &amp; CG Scene</span>
+                      </label>
+                    </div>
+                  </div>
 
                   {/* MEDIA FIT-TO-BOX MODE (VIDEO / CAMERA / PHOTO) */}
                   {selectedCard.sourceType !== 'card_only' && (
@@ -2591,6 +3005,45 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                        Flash Box Headline / Badge
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedCard.cg.flashBoxText || ''}
+                        onChange={(e) =>
+                          updateSelectedCardCG({ flashBoxText: e.target.value })
+                        }
+                        placeholder="BREAKING FLASH"
+                        className="w-full bg-[#060911] border border-[#273552] rounded px-2 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-400">
+                      <span>Flash Box Bg</span>
+                      <input
+                        type="color"
+                        value={selectedCard.cg.flashBoxBg || '#facc15'}
+                        onChange={(e) =>
+                          updateSelectedCardCG({ flashBoxBg: e.target.value })
+                        }
+                        className="w-full h-8 rounded bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-400">
+                      <span>Flash Box Text</span>
+                      <input
+                        type="color"
+                        value={selectedCard.cg.flashBoxColor || '#09090b'}
+                        onChange={(e) =>
+                          updateSelectedCardCG({ flashBoxColor: e.target.value })
+                        }
+                        className="w-full h-8 rounded bg-transparent cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
                   <div className="p-2.5 rounded bg-[#0d1424] border border-[#22304c] space-y-2">
                     <div className="flex flex-wrap items-center gap-4 text-xs">
                       <label className="flex items-center gap-1.5 cursor-pointer">
@@ -2921,29 +3374,84 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* COLOR THEME PRESETS */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {COLOR_THEMES.map((theme) => (
-                      <button
-                        key={theme.name}
-                        type="button"
-                        onClick={() =>
-                          updateSelectedCardCG({
-                            bgColor1: theme.bgColor1,
-                            bgColor2: theme.bgColor2,
-                            cardBgColor: theme.cardBgColor,
-                            cardTextColor: theme.cardTextColor,
-                            headerLeftBg: theme.headerLeftBg,
-                            headerLeftColor: theme.headerLeftColor,
-                            headerRightBg: theme.headerRightBg,
-                            headerRightColor: theme.headerRightColor,
-                          })
-                        }
-                        className="px-2.5 py-1 rounded bg-[#121a2d] hover:bg-[#1d2a45] border border-[#2a3958] text-[11px] font-semibold text-slate-200 cursor-pointer"
-                      >
-                        {theme.name}
-                      </button>
-                    ))}
+                  {/* 6-COLOR FLASH CALL-CHANGE PRESETS + VECTOR BG PATTERN */}
+                  <div className="p-2.5 rounded bg-[#0d1424] border border-[#22304c] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5" />
+                        <span>6-Color Flash Call-Change Presets</span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-slate-400">Vector Pattern:</span>
+                        <select
+                          value={selectedCard.cg.vectorPattern || 'world_dots'}
+                          onChange={(e) =>
+                            updateSelectedCardCG({
+                              vectorPattern: e.target.value as NewsCardVectorPattern,
+                            })
+                          }
+                          className="bg-[#060911] border border-[#273552] rounded px-2 py-1 text-[11px] text-white"
+                        >
+                          {NEWS_CARD_VECTOR_PATTERNS.map((vp) => (
+                            <option key={vp.id} value={vp.id}>
+                              {vp.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {NEWS_CARD_6_COLOR_PRESETS.map((preset, pIdx) => {
+                        const isActivePreset = (selectedCard.cg.flashPaletteIndex ?? -1) === pIdx;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() =>
+                              updateSelectedCardCG({
+                                bgColor1: preset.bgColor1,
+                                bgColor2: preset.bgColor2,
+                                cardBgColor: preset.cardBgColor,
+                                cardTextColor: preset.cardTextColor,
+                                cardBorderColor: preset.cardBorderColor,
+                                headerLeftBg: preset.headerLeftBg,
+                                headerLeftColor: preset.headerLeftColor,
+                                headerRightBg: preset.headerRightBg,
+                                headerRightColor: preset.headerRightColor,
+                                bottomBarBg: preset.bottomBarBg,
+                                bottomBarTextColor: preset.bottomBarTextColor,
+                                bottomBarLabelBg: preset.bottomBarLabelBg,
+                                bottomBarLabelColor: preset.bottomBarLabelColor,
+                                flashBoxBg: preset.flashBoxBg,
+                                flashBoxColor: preset.flashBoxColor,
+                                flashPaletteIndex: pIdx,
+                              })
+                            }
+                            className={`px-2 py-1.5 rounded border text-left flex items-center gap-2 cursor-pointer ${
+                              isActivePreset
+                                ? 'bg-amber-500/20 border-amber-400 text-white'
+                                : 'bg-[#080d19] border-[#253352] text-slate-200 hover:border-slate-400'
+                            }`}
+                          >
+                            <span className="flex items-center gap-0.5 shrink-0">
+                              <span
+                                className="w-3 h-3 rounded-sm border border-white/30"
+                                style={{ backgroundColor: preset.bgColor1 }}
+                              />
+                              <span
+                                className="w-3 h-3 rounded-sm border border-white/30"
+                                style={{ backgroundColor: preset.flashBoxBg }}
+                              />
+                              <span
+                                className="w-3 h-3 rounded-sm border border-white/30"
+                                style={{ backgroundColor: preset.cardBgColor }}
+                              />
+                            </span>
+                            <span className="text-[11px] font-semibold truncate">{preset.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* SYSTEM FONTS + UPLOAD CUSTOM FONT */}
@@ -3225,6 +3733,28 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
                           className="w-full h-7 rounded bg-transparent cursor-pointer"
                         />
                       </label>
+                      <label className="flex flex-col gap-1 text-slate-400">
+                        <span>Flash Box</span>
+                        <input
+                          type="color"
+                          value={selectedCard.cg.flashBoxBg || '#facc15'}
+                          onChange={(e) =>
+                            updateSelectedCardCG({ flashBoxBg: e.target.value })
+                          }
+                          className="w-full h-7 rounded bg-transparent cursor-pointer"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-slate-400">
+                        <span>Card Border</span>
+                        <input
+                          type="color"
+                          value={selectedCard.cg.cardBorderColor || '#ffffff'}
+                          onChange={(e) =>
+                            updateSelectedCardCG({ cardBorderColor: e.target.value })
+                          }
+                          className="w-full h-7 rounded bg-transparent cursor-pointer"
+                        />
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -3237,6 +3767,72 @@ export const NewsCardPlayoutPanel: React.FC<NewsCardPlayoutPanelProps> = ({
           )}
         </div>
       </div>
+
+      {showCgMakerModal && (
+        <NewsCardCgMakerModal
+          channel={channel}
+          selectedCard={selectedCard}
+          activeLiveStream={activeLiveStream}
+          channelLogoUrl={channelLogoUrl}
+          onTemplateSaved={(savedTpl, allList) => {
+            setSavedCgTemplates(allList);
+            saveLocalSavedNewsCgTemplates(allList);
+            if (selectedCard && (selectedCard.customCgTemplateId === savedTpl.id || selectedCard.customCgTemplate?.id === savedTpl.id)) {
+              updateSelectedCard({
+                template: 'custom_cg',
+                customCgTemplateId: savedTpl.id,
+                customCgTemplate: savedTpl,
+              });
+            }
+            onSaveChannel?.();
+          }}
+          onApplyToNewsCard={(tpl, autoPlayNow) => {
+            if (selectedCard) {
+              updateSelectedCard({
+                template: 'custom_cg',
+                customCgTemplateId: tpl.id,
+                customCgTemplate: tpl,
+                cameraEnabled: Boolean(
+                  tpl.layers?.some((l) => l.type === 'camera' && l.visible !== false)
+                ),
+              });
+            }
+            refreshSavedCgTemplates();
+            onSaveChannel?.();
+            setPreviewAnimEpoch(Date.now());
+            setShowCgMakerModal(false);
+            if (autoPlayNow && selectedCard) {
+              onPlayNewsCardNow(selectedIndex);
+            }
+          }}
+          onOpenChromaStudio={() => setShowChromaStudioModal(true)}
+          onClose={() => {
+            refreshSavedCgTemplates();
+            setShowCgMakerModal(false);
+          }}
+        />
+      )}
+
+      {showChromaStudioModal && (
+        <LiveCgSceneStudioModal
+          channel={channel}
+          onSaveAndTelecast={(sceneConfig: LiveSceneConfig, cgOverlayMode: LiveOverlayMode) => {
+            onUpdateLiveInput?.({
+              sceneConfig,
+              liveOverlayMode: cgOverlayMode,
+            });
+            liveSceneCompositor.setConfig(sceneConfig);
+            if (selectedCard) {
+              updateSelectedCard({
+                cameraEnabled: true,
+                cameraUseChromaScene: true,
+              });
+            }
+            setShowChromaStudioModal(false);
+          }}
+          onClose={() => setShowChromaStudioModal(false)}
+        />
+      )}
     </div>
   );
 };

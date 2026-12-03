@@ -835,7 +835,14 @@ class LiveSceneCompositor {
           }
         }
 
-        if (layer.chromaKey?.enabled) {
+        const ck = layer.chromaKey;
+        const hasToneAdjust =
+          !!ck &&
+          (Math.abs(ck.contrast ?? 0) > 0.0005 ||
+            Math.abs(ck.brightness ?? 0) > 0.0005 ||
+            Math.abs(ck.gamma ?? 0) > 0.0005 ||
+            (ck.opacity ?? 1) < 0.9995);
+        if (ck?.enabled || hasToneAdjust) {
           const keyedCanvas = aiChromaEngine.processKeyedLayer(
             `${platePrefix}${layer.id}`,
             source,
@@ -845,10 +852,12 @@ class LiveSceneCompositor {
             sh,
             finalW,
             finalH,
-            layer.chromaKey
+            ck
           );
           if (keyedCanvas) {
             targetCtx.drawImage(keyedCanvas, finalX, finalY, finalW, finalH);
+          } else {
+            targetCtx.drawImage(source, sx, sy, sw, sh, finalX, finalY, finalW, finalH);
           }
         } else {
           targetCtx.drawImage(source, sx, sy, sw, sh, finalX, finalY, finalW, finalH);

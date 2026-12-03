@@ -836,6 +836,64 @@ export function buildBroadcastChannelPayload(ch: TVChannel): any {
           playlist: (ch.lShape.playlist || []).map(sanitizeClip),
         }
       : ch.lShape,
+    ...(ch.newsCardPlayout
+      ? {
+          newsCardPlayout: {
+            ...ch.newsCardPlayout,
+            cards: (ch.newsCardPlayout.cards || []).map((card: any) => {
+              if (!card) return card;
+              const sanitizeMediaUrl = (rawVal: any, srvVal: any, nameVal: any) => {
+                const raw = String(rawVal || '').trim();
+                const srv = String(srvVal || '').trim();
+                if (srv && !srv.startsWith('blob:') && !srv.startsWith('data:')) return srv;
+                if (raw && !raw.startsWith('blob:') && !raw.startsWith('data:')) return raw;
+                const hint = String(nameVal || '').trim();
+                return hint ? `/api/media/by-name/${encodeURIComponent(hint)}` : srv || '';
+              };
+              const safeServerUrl = sanitizeMediaUrl(
+                card.videoUrl,
+                card.serverUrl,
+                card.videoFileName
+              );
+              const safeImageServerUrl = sanitizeMediaUrl(
+                card.imageUrl,
+                card.imageServerUrl,
+                card.imageFileName
+              );
+              const safeSecondaryServerUrl = sanitizeMediaUrl(
+                card.secondaryMediaUrl,
+                card.secondaryMediaServerUrl,
+                card.secondaryMediaFileName
+              );
+              return {
+                ...card,
+                ...(safeServerUrl ? { serverUrl: safeServerUrl } : {}),
+                ...(safeImageServerUrl ? { imageServerUrl: safeImageServerUrl } : {}),
+                ...(safeSecondaryServerUrl ? { secondaryMediaServerUrl: safeSecondaryServerUrl } : {}),
+                ...(Array.isArray(card.mediaPlaylist)
+                  ? { mediaPlaylist: card.mediaPlaylist.map(sanitizeClip) }
+                  : {}),
+                ...(card.customCgTemplate?.layers
+                  ? {
+                      customCgTemplate: {
+                        ...card.customCgTemplate,
+                        layers: card.customCgTemplate.layers.map((layer: any) => {
+                          if (!layer) return layer;
+                          const layerSrv = sanitizeMediaUrl(
+                            layer.mediaUrl,
+                            layer.serverUrl,
+                            layer.fileName || layer.name
+                          );
+                          return layerSrv ? { ...layer, serverUrl: layerSrv } : layer;
+                        }),
+                      },
+                    }
+                  : {}),
+              };
+            }),
+          },
+        }
+      : {}),
     graphics: (() => {
       const g: any = { ...ch.graphics };
       const cleanLogo = (logo: any) => {
@@ -1190,30 +1248,66 @@ export function shouldUseDirectHardwareDisplayPlayback(ch: TVChannel | null | un
       cards.find((c) => c.id === ch.newsCardPlayout?.activeCardId) ||
       cards[ch.newsCardPlayout.currentIndex || 0] ||
       cards[0];
-    if (!activeCard) return true;
-    const srcType = activeCard.sourceType || 'card_only';
-    // Live camera capture in News Card uses Studio camera WebRTC mirror
-    if (srcType === 'camera') {
+    if (!activeCard || activeCard.enabled === false) return true;
+
+    const usesLiveCamera = Boolean(
+      activeCard.sourceType === 'camera' ||
+        activeCard.cameraEnabled ||
+        activeCard.cameraUseChromaScene ||
+        activeCard.template === 'video_camera_split_black' ||
+        activeCard.template === 'camera_video_flash_black' ||
+        (activeCard.template === 'custom_cg' &&
+          activeCard.customCgTemplate?.layers?.some(
+            (l) => l.visible !== false && l.type === 'camera'
+          ))
+    );
+    if (usesLiveCamera) {
       return false;
     }
-    if (srcType === 'card_only' || srcType === 'image' || srcType === 'youtube' || srcType === 'hls') {
+
+    if (
+      activeCard.sourceType === 'youtube' ||
+      activeCard.sourceType === 'hls' ||
+      activeCard.sourceType === 'card_only'
+    ) {
       return true;
     }
-    if (srcType === 'video') {
-      const mediaList = Array.isArray(activeCard.mediaPlaylist) ? activeCard.mediaPlaylist : [];
-      const activeMedia = mediaList[activeCard.activeMediaIndex || 0];
-      const srv = String(activeMedia?.serverUrl || activeCard.serverUrl || '').trim();
-      const raw = String(activeMedia?.url || activeCard.videoUrl || '').trim();
-      if (isResolvableVideoUrl(srv) || isResolvableVideoUrl(raw)) {
-        return true;
+
+    if (activeCard.sourceType === 'image') {
+      const imgSrv = String(activeCard.imageServerUrl || '').trim();
+      const imgRaw = String(activeCard.imageUrl || '').trim();
+      if (
+        imgRaw.startsWith('blob:') &&
+        (!imgSrv || imgSrv.startsWith('blob:') || imgSrv.startsWith('/api/media/by-name/'))
+      ) {
+        return false;
       }
-      // IndexedDB offline vault + /api/media/by-name lookup handles local uploaded files cleanly if fileName/vaultId exists
-      if (activeMedia?.fileName || activeMedia?.vaultId || activeCard.videoFileName || activeCard.vaultId) {
-        return true;
-      }
-      return !raw.startsWith('blob:');
+      return true;
     }
-    return true;
+
+    const playlist = Array.isArray(activeCard.mediaPlaylist)
+      ? activeCard.mediaPlaylist.filter((it) => it && (it as any).enabled !== false)
+      : [];
+    const activeItem =
+      playlist[Math.max(0, Math.min(Math.max(0, playlist.length - 1), activeCard.activeMediaIndex || 0))] ||
+      playlist[0];
+    const primaryUrl = String(activeItem?.url || activeCard.videoUrl || '').trim();
+    const serverUrl = String(activeItem?.serverUrl || activeCard.serverUrl || '').trim();
+    const candidate =
+      serverUrl && !serverUrl.startsWith('blob:') && !serverUrl.startsWith('/api/media/by-name/')
+        ? serverUrl
+        : primaryUrl;
+
+    if (!candidate && !serverUrl) {
+      return true;
+    }
+    if (
+      primaryUrl.startsWith('blob:') &&
+      (!serverUrl || serverUrl.startsWith('blob:') || serverUrl.startsWith('/api/media/by-name/'))
+    ) {
+      return false;
+    }
+    return isResolvableVideoUrl(candidate);
   }
 
   const isPersistedDirectVideoClip = (clip: any): boolean => {

@@ -19,6 +19,7 @@ import {
 } from '../utils/tickerSync';
 import { renderNewsBannerFrame } from '../utils/newsBannerEngine';
 import { getActiveNewsCard, renderNewsCardFrame, resolveActiveNewsCardMedia } from '../utils/newsCardEngine';
+import { createDefaultLiveSceneConfig } from '../utils/liveSceneHelpers';
 import { resolveEffectivePerformanceMode } from '../utils/playoutPlaybackEngine';
 
 interface DetectedLShapeLayout {
@@ -48,6 +49,7 @@ class VideoGeneratorService {
   > = new Map();
   private imageCache: Map<string, HTMLImageElement> = new Map();
   private logoVideoCache: Map<string, HTMLVideoElement> = new Map();
+  private cgVideoCache: Map<string, HTMLVideoElement> = new Map();
   private lastBannerCanvas: Map<string, HTMLCanvasElement> = new Map();
   private lastBannerSnapshotMeta: Map<string, { url: string; ts: number }> = new Map();
   private logoSpriteCache: Map<string, HTMLCanvasElement> = new Map();
@@ -132,6 +134,12 @@ class VideoGeneratorService {
       const oldest = this.logoVideoCache.entries().next().value as [string, HTMLVideoElement] | undefined;
       if (!oldest) break;
       this.logoVideoCache.delete(oldest[0]);
+      this.evictVideoElement(oldest[1]);
+    }
+    while (this.cgVideoCache.size > 14) {
+      const oldest = this.cgVideoCache.entries().next().value as [string, HTMLVideoElement] | undefined;
+      if (!oldest) break;
+      this.cgVideoCache.delete(oldest[0]);
       this.evictVideoElement(oldest[1]);
     }
     while (this.lastBannerCanvas.size > 12) {
@@ -537,13 +545,27 @@ class VideoGeneratorService {
       img.crossOrigin = 'anonymous';
       img.src = url;
       img.onerror = () => {
-        getMediaFromOfflineVault(undefined, labelHint || url)
+        if (!img || img.dataset.triedFallback === 'true') return;
+        img.dataset.triedFallback = 'true';
+        const cleanHint = String(labelHint || '').trim();
+        getMediaFromOfflineVault(undefined, cleanHint || url)
           .then((rec) => {
             if (rec?.blobUrl && img && img.src !== rec.blobUrl) {
               img.src = rec.blobUrl;
+              return;
+            }
+            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:')) {
+              const serverByName = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+              if (img && img.src !== serverByName) {
+                img.src = serverByName;
+              }
             }
           })
-          .catch(() => {});
+          .catch(() => {
+            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:') && img) {
+              img.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+            }
+          });
       };
       this.setLruCache(this.imageCache, url, img, 80);
     } else {
@@ -577,6 +599,74 @@ class VideoGeneratorService {
     } else {
       this.logoVideoCache.delete(url);
       this.logoVideoCache.set(url, vid);
+      if (vid.paused && !vid.error) {
+        vid.play().catch(() => {});
+      }
+    }
+    if (vid.readyState >= 1 && vid.videoWidth > 0) {
+      return vid;
+    }
+    return null;
+  }
+
+  /**
+   * Pooled looping HTMLVideoElement loader for uploaded CG Maker video layers across
+   * Mini Preview, PGM Studio Canvas, and Display 2 standalone rendering.
+   */
+  public getOrLoadCgVideo(
+    url: string,
+    labelHint?: string,
+    muted = true
+  ): HTMLVideoElement | null {
+    if (!url || typeof url !== 'string') return null;
+    let vid = this.cgVideoCache.get(url);
+    if (!vid) {
+      vid = document.createElement('video');
+      const isLocalOrSameOrigin =
+        url.startsWith('/') ||
+        url.startsWith('blob:') ||
+        url.startsWith('data:') ||
+        (typeof window !== 'undefined' && url.startsWith(window.location.origin));
+      if (isLocalOrSameOrigin) {
+        vid.crossOrigin = 'anonymous';
+      }
+      vid.src = url;
+      vid.muted = muted;
+      vid.loop = true;
+      vid.playsInline = true;
+      vid.autoplay = true;
+      vid.preload = 'auto';
+      vid.onerror = () => {
+        if (!vid || vid.dataset.triedFallback === 'true') return;
+        vid.dataset.triedFallback = 'true';
+        const cleanHint = String(labelHint || '').trim();
+        getMediaFromOfflineVault(undefined, cleanHint || url)
+          .then((rec) => {
+            if (rec?.blobUrl && vid && vid.src !== rec.blobUrl) {
+              vid.src = rec.blobUrl;
+              vid.play().catch(() => {});
+              return;
+            }
+            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:') && vid) {
+              vid.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+              vid.play().catch(() => {});
+            }
+          })
+          .catch(() => {
+            if (cleanHint && !cleanHint.startsWith('blob:') && !cleanHint.startsWith('data:') && vid) {
+              vid.src = `/api/media/by-name/${encodeURIComponent(cleanHint)}`;
+              vid.play().catch(() => {});
+            }
+          });
+      };
+      vid.play().catch(() => {});
+      this.setLruCache(this.cgVideoCache, url, vid, 16, (evicted) => {
+        this.evictVideoElement(evicted);
+      });
+    } else {
+      this.cgVideoCache.delete(url);
+      this.cgVideoCache.set(url, vid);
+      if (vid.muted !== muted) vid.muted = muted;
       if (vid.paused && !vid.error) {
         vid.play().catch(() => {});
       }
@@ -1000,18 +1090,59 @@ class VideoGeneratorService {
       hasRenderedVideo = true;
     } else if (isNewsCardActiveNow && activeNewsCardObj) {
       const resolvedMedia = resolveActiveNewsCardMedia(activeNewsCardObj);
+      const usesNewsCamera =
+        resolvedMedia.kind === 'camera' ||
+        Boolean(activeNewsCardObj.cameraEnabled) ||
+        activeNewsCardObj.template === 'video_camera_split_black' ||
+        activeNewsCardObj.template === 'camera_video_flash_black' ||
+        (activeNewsCardObj.template === 'custom_cg' &&
+          Boolean(
+            activeNewsCardObj.customCgTemplate?.layers?.some(
+              (l) => l.visible !== false && l.type === 'camera'
+            )
+          ));
+      const usesNewsChroma =
+        Boolean(activeNewsCardObj.cameraUseChromaScene) ||
+        (activeNewsCardObj.template === 'custom_cg' &&
+          Boolean(
+            activeNewsCardObj.customCgTemplate?.layers?.some(
+              (l) => l.visible !== false && l.type === 'camera' && l.useChromaScene
+            )
+          ));
+      if (usesNewsChroma) {
+        if (!liveSceneCompositor.hasActiveLiveConfig()) {
+          liveSceneCompositor.setConfig(
+            channel.liveInput?.sceneConfig ||
+              createDefaultLiveSceneConfig(
+                activeNewsCardObj.cameraDeviceId || channel.liveInput?.cameraDeviceId
+              )
+          );
+        }
+      }
       const cardVideoEl =
         resolvedMedia.kind === 'camera'
           ? options?.liveCameraVideoElement || videoElement
           : options?.newsCardVideoElement || videoElement;
+      const cardCameraEl =
+        options?.liveCameraVideoElement ||
+        (resolvedMedia.kind === 'camera' ? videoElement : null);
+      const primaryImgUrl = resolvedMedia.serverUrl || resolvedMedia.url;
       const cardImgEl =
-        resolvedMedia.kind === 'image' && resolvedMedia.url
-          ? this.getOrLoadImage(resolvedMedia.url)
+        resolvedMedia.kind === 'image' && primaryImgUrl
+          ? this.getOrLoadImage(
+              primaryImgUrl,
+              resolvedMedia.fileName || activeNewsCardObj.imageFileName || activeNewsCardObj.title
+            )
           : null;
-      const secondaryImgEl =
-        resolvedMedia.secondaryUrl
-          ? this.getOrLoadImage(resolvedMedia.secondaryUrl)
-          : null;
+      const secImgUrl = resolvedMedia.secondaryServerUrl || resolvedMedia.secondaryUrl;
+      const secondaryImgEl = secImgUrl
+        ? this.getOrLoadImage(
+            secImgUrl,
+            resolvedMedia.secondaryFileName ||
+              activeNewsCardObj.secondaryMediaFileName ||
+              activeNewsCardObj.title
+          )
+        : null;
       const chLogoCfg = channel.graphics?.channelLogo;
       const chLogoPlaylist = Array.isArray(chLogoCfg?.playlist) ? chLogoCfg!.playlist! : [];
       const chLogoIdx = Math.max(
@@ -1028,11 +1159,13 @@ class VideoGeneratorService {
         'low_resource';
       renderNewsCardFrame(ctx, activeNewsCardObj, progX, progY, progW, progH, timestamp, {
         videoElement: cardVideoEl,
+        cameraVideoElement: cardCameraEl,
+        cameraCanvas: usesNewsChroma ? liveSceneCompositor.getLiveCanvas() : null,
         imageElement: cardImgEl,
         secondaryImageElement: secondaryImgEl,
-        fallbackCanvas:
-          resolvedMedia.kind === 'camera' ? getActiveFallbackCanvas() : null,
-        getImage: (u) => this.getOrLoadImage(u),
+        fallbackCanvas: usesNewsCamera ? getActiveFallbackCanvas() : null,
+        getImage: (u, hint) => this.getOrLoadImage(u, hint),
+        getVideo: (u, hint) => this.getOrLoadCgVideo(u, hint, true),
         fallbackChannelLogoUrl: activeCgLogoUrl,
         cardStartedAt: channel.newsCardPlayout?.cardStartedAt || 0,
         lowResourceMode: isLowRes,

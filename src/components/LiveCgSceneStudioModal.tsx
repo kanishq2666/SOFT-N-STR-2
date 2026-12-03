@@ -33,6 +33,7 @@ import {
   Palette,
 } from 'lucide-react';
 import type {
+  ChromaKeyColorType,
   LiveOverlayMode,
   LiveSceneConfig,
   LiveSceneLayer,
@@ -51,6 +52,9 @@ import {
   createDefaultLiveSceneConfig,
   createDefaultSceneLayer,
   DEFAULT_CHROMA_KEY_CONFIG,
+  inferChromaKeyColorType,
+  normalizeObsChromaKeyConfig,
+  OBS_CHROMA_KEY_COLORS,
   popChromaHistory,
   pushChromaHistory,
   reorderSceneLayer,
@@ -103,7 +107,7 @@ export const LiveCgSceneStudioModal: React.FC<LiveCgSceneStudioModalProps> = ({
         layers: existing.layers.map((l, idx) => ({
           ...l,
           zIndex: typeof l.zIndex === 'number' ? l.zIndex : idx,
-          chromaKey: { ...DEFAULT_CHROMA_KEY_CONFIG, ...(l.chromaKey || {}) },
+          chromaKey: normalizeObsChromaKeyConfig(l.chromaKey),
         })),
       };
     }
@@ -1256,374 +1260,481 @@ export const LiveCgSceneStudioModal: React.FC<LiveCgSceneStudioModalProps> = ({
                   </div>
                 </div>
 
-                {/* CHROMA KEY + AI CHROMA CUTOUT */}
-                <div className="bg-[#101624] border-2 border-emerald-500/40 rounded-lg p-2.5 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-300 uppercase">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Chroma Key &amp; AI Cutout</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={!chromaHistory.some((h) => h.layerId === selectedLayer.id)}
-                        onClick={() => handleUndoChroma(selectedLayer.id)}
-                        className="px-2 py-0.5 rounded bg-[#182236] hover:bg-[#23324f] disabled:opacity-40 text-amber-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-                        title="Undo / Back to previous chroma color & settings"
-                      >
-                        <Undo2 className="w-3 h-3" />
-                        <span>
-                          Undo Chroma ({chromaHistory.filter((h) => h.layerId === selectedLayer.id).length})
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleResetChromaField(selectedLayer, 'all')}
-                        className="px-2 py-0.5 rounded bg-[#182236] hover:bg-rose-950/70 text-slate-300 hover:text-rose-200 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-                        title="Reset all chroma sliders and key color to defaults"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Reset All</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          recordChromaSnapshot(selectedLayer, 'Toggle Key');
-                          updateLayer(selectedLayer.id, (prev) => ({
-                            ...prev,
-                            chromaKey: {
-                              ...DEFAULT_CHROMA_KEY_CONFIG,
-                              ...(prev.chromaKey || {}),
-                              enabled: !prev.chromaKey?.enabled,
-                            },
-                          }));
-                        }}
-                        className={`px-2.5 py-0.5 rounded font-black text-[10px] cursor-pointer ${
-                          selectedLayer.chromaKey?.enabled
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {selectedLayer.chromaKey?.enabled ? 'KEY: ON' : 'KEY: OFF'}
-                      </button>
-                    </div>
-                  </div>
+                {/* OBS CHROMA KEY FILTER + AI CHROMA CUTOUT */}
+                {(() => {
+                  const ck = normalizeObsChromaKeyConfig(selectedLayer.chromaKey);
+                  const activeColorType: ChromaKeyColorType =
+                    ck.keyColorType || inferChromaKeyColorType(ck.color);
+                  const patchChroma = (
+                    label: string,
+                    patch: Partial<typeof ck>,
+                    debounceKey?: string
+                  ) => {
+                    recordChromaSnapshot(selectedLayer, label, debounceKey);
+                    updateLayer(selectedLayer.id, (prev) => ({
+                      ...prev,
+                      chromaKey: {
+                        ...normalizeObsChromaKeyConfig(prev.chromaKey),
+                        ...patch,
+                        obsScale: true,
+                      },
+                    }));
+                  };
 
-                  {/* Mode Toggle: Color Chroma vs AI Cutout */}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        recordChromaSnapshot(selectedLayer, 'Mode: Color');
-                        updateLayer(selectedLayer.id, (prev) => ({
-                          ...prev,
-                          chromaKey: {
-                            ...DEFAULT_CHROMA_KEY_CONFIG,
-                            ...(prev.chromaKey || {}),
-                            enabled: true,
-                            mode: 'color',
-                          },
-                        }));
-                      }}
-                      className={`py-1.5 rounded font-bold text-[11px] cursor-pointer border ${
-                        (selectedLayer.chromaKey?.mode || 'color') === 'color'
-                          ? 'bg-emerald-950 border-emerald-400 text-emerald-200'
-                          : 'bg-[#070a10] border-[#24304a] text-slate-400'
-                      }`}
-                    >
-                      Any Color Chroma Key
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        recordChromaSnapshot(selectedLayer, 'Mode: AI');
-                        updateLayer(selectedLayer.id, (prev) => ({
-                          ...prev,
-                          chromaKey: {
-                            ...DEFAULT_CHROMA_KEY_CONFIG,
-                            ...(prev.chromaKey || {}),
-                            enabled: true,
-                            mode: 'ai',
-                          },
-                        }));
-                      }}
-                      className={`py-1.5 rounded font-bold text-[11px] cursor-pointer border flex items-center justify-center gap-1 ${
-                        selectedLayer.chromaKey?.mode === 'ai'
-                          ? 'bg-indigo-950 border-indigo-400 text-indigo-200'
-                          : 'bg-[#070a10] border-[#24304a] text-slate-400'
-                      }`}
-                    >
-                      <Sparkles className="w-3 h-3" />
-                      <span>AI Auto Chroma</span>
-                    </button>
-                  </div>
-
-                  {(selectedLayer.chromaKey?.mode || 'color') === 'color' ? (
-                    <div className="space-y-2">
-                      {/* Any Hex Color + Presets + Eyedropper + Reset Color */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <input
-                          type="color"
-                          aria-label="Chroma Key Color"
-                          value={selectedLayer.chromaKey?.color || '#00b140'}
-                          onChange={(e) => {
-                            recordChromaSnapshot(selectedLayer, 'Color Picker', 'color');
-                            updateLayer(selectedLayer.id, (prev) => ({
-                              ...prev,
-                              chromaKey: {
-                                ...DEFAULT_CHROMA_KEY_CONFIG,
-                                ...(prev.chromaKey || {}),
-                                enabled: true,
-                                mode: 'color',
-                                color: e.target.value,
-                              },
-                            }));
-                          }}
-                          className="w-8 h-7 rounded bg-transparent border border-[#2b3954] cursor-pointer"
-                          title="Choose Any Color"
-                        />
-                        <input
-                          type="text"
-                          value={selectedLayer.chromaKey?.color || '#00b140'}
-                          onChange={(e) => {
-                            recordChromaSnapshot(selectedLayer, 'Color Hex', 'color');
-                            updateLayer(selectedLayer.id, (prev) => ({
-                              ...prev,
-                              chromaKey: {
-                                ...DEFAULT_CHROMA_KEY_CONFIG,
-                                ...(prev.chromaKey || {}),
-                                enabled: true,
-                                color: e.target.value,
-                              },
-                            }));
-                          }}
-                          className="w-20 bg-[#070a10] border border-[#283652] rounded px-1.5 py-1 text-[10px] font-mono"
-                        />
-                        {CHROMA_PRESETS.map((p) => (
+                  return (
+                    <div className="bg-[#101624] border-2 border-emerald-500/40 rounded-lg p-2.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-300 uppercase">
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Chroma Key Filter &amp; AI Cutout</span>
+                        </div>
+                        <div className="flex items-center gap-1">
                           <button
-                            key={p.color}
                             type="button"
-                            onClick={() => {
-                              recordChromaSnapshot(selectedLayer, `Preset ${p.label}`);
-                              updateLayer(selectedLayer.id, (prev) => ({
-                                ...prev,
-                                chromaKey: {
-                                  ...DEFAULT_CHROMA_KEY_CONFIG,
-                                  ...(prev.chromaKey || {}),
-                                  enabled: true,
-                                  mode: 'color',
-                                  color: p.color,
-                                },
-                              }));
-                            }}
-                            style={{ backgroundColor: p.color }}
-                            className="w-5 h-5 rounded border border-white/40 cursor-pointer"
-                            title={`Preset: ${p.label}`}
-                          />
-                        ))}
+                            disabled={!chromaHistory.some((h) => h.layerId === selectedLayer.id)}
+                            onClick={() => handleUndoChroma(selectedLayer.id)}
+                            className="px-2 py-0.5 rounded bg-[#182236] hover:bg-[#23324f] disabled:opacity-40 text-amber-300 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                            title="Undo / Back to previous chroma color & settings"
+                          >
+                            <Undo2 className="w-3 h-3" />
+                            <span>
+                              Undo ({chromaHistory.filter((h) => h.layerId === selectedLayer.id).length})
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleResetChromaField(selectedLayer, 'all')}
+                            className="px-2 py-0.5 rounded bg-[#182236] hover:bg-rose-950/70 text-slate-300 hover:text-rose-200 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                            title="Reset all Chroma Key Filter values to OBS Defaults (400 / 80 / 100 / 1.0000)"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Defaults</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => patchChroma('Toggle Key', { enabled: !ck.enabled })}
+                            className={`px-2.5 py-0.5 rounded font-black text-[10px] cursor-pointer ${
+                              ck.enabled
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {ck.enabled ? 'KEY: ON' : 'KEY: OFF'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Mode Toggle: OBS Color Chroma vs Crystal-Clear AI Cutout */}
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleResetChromaField(selectedLayer, 'color')}
-                          className="px-1.5 py-1 rounded bg-[#141d30] hover:bg-[#1f2d4a] text-[10px] text-slate-300 cursor-pointer"
-                          title="Reset Key Color to Green"
+                          onClick={() => patchChroma('Mode: Color', { enabled: true, mode: 'color' })}
+                          className={`py-1.5 rounded font-bold text-[11px] cursor-pointer border ${
+                            (ck.mode || 'color') === 'color'
+                              ? 'bg-emerald-950 border-emerald-400 text-emerald-200'
+                              : 'bg-[#070a10] border-[#24304a] text-slate-400'
+                          }`}
                         >
-                          Reset
+                          Chroma Key (OBS Filter)
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEyedropperActive((prev) => !prev)}
-                          className={`ml-auto px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
-                            eyedropperActive
-                              ? 'bg-amber-500 text-black'
-                              : 'bg-[#172338] hover:bg-[#233452] text-amber-300'
+                          onClick={() => patchChroma('Mode: AI', { enabled: true, mode: 'ai' })}
+                          className={`py-1.5 rounded font-bold text-[11px] cursor-pointer border flex items-center justify-center gap-1 ${
+                            ck.mode === 'ai'
+                              ? 'bg-indigo-950 border-indigo-400 text-indigo-200'
+                              : 'bg-[#070a10] border-[#24304a] text-slate-400'
                           }`}
-                          title="Pick key color directly from preview"
                         >
-                          <Pipette className="w-3 h-3" />
-                          <span>Pick</span>
+                          <Sparkles className="w-3 h-3" />
+                          <span>AI Auto Chroma</span>
                         </button>
                       </div>
 
-                      {/* Sliders with Per-Option Reset */}
-                      <div className="space-y-1.5 text-[10px]">
-                        <div className="flex items-center gap-2">
-                          <span className="w-20 text-slate-300">Similarity</span>
-                          <input
-                            type="range"
-                            min={5}
-                            max={90}
-                            value={Math.round(selectedLayer.chromaKey?.similarity ?? 38)}
-                            onChange={(e) => {
-                              recordChromaSnapshot(selectedLayer, 'Similarity', 'similarity');
-                              updateLayer(selectedLayer.id, (prev) => ({
-                                ...prev,
-                                chromaKey: {
-                                  ...DEFAULT_CHROMA_KEY_CONFIG,
-                                  ...(prev.chromaKey || {}),
-                                  similarity: Number(e.target.value),
-                                },
-                              }));
-                            }}
-                            className="flex-1 accent-emerald-400"
-                          />
-                          <span className="w-7 text-right font-mono text-slate-400">
-                            {Math.round(selectedLayer.chromaKey?.similarity ?? 38)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleResetChromaField(selectedLayer, 'similarity')}
-                            className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
-                          >
-                            Reset
-                          </button>
+                      {(ck.mode || 'color') === 'color' ? (
+                        <div className="space-y-2 text-[10px]">
+                          {/* OBS Key Color Type Selector */}
+                          <div className="bg-[#090d16] border border-[#1f293d] rounded p-2 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-300 font-bold">Key Color Type</span>
+                              <select
+                                aria-label="Key Color Type"
+                                value={activeColorType}
+                                onChange={(e) => {
+                                  const nextType = e.target.value as ChromaKeyColorType;
+                                  const nextColor =
+                                    nextType === 'custom'
+                                      ? ck.color
+                                      : OBS_CHROMA_KEY_COLORS[nextType];
+                                  patchChroma(`Key Type: ${nextType}`, {
+                                    enabled: true,
+                                    mode: 'color',
+                                    keyColorType: nextType,
+                                    color: nextColor,
+                                  });
+                                }}
+                                className="bg-[#121a2a] border border-[#2a3954] rounded px-2 py-1 text-white font-semibold"
+                              >
+                                <option value="green">Green</option>
+                                <option value="blue">Blue</option>
+                                <option value="magenta">Magenta</option>
+                                <option value="custom">Custom</option>
+                              </select>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="color"
+                                aria-label="Chroma Key Color"
+                                value={ck.color || '#00b140'}
+                                onChange={(e) =>
+                                  patchChroma(
+                                    'Color Picker',
+                                    {
+                                      enabled: true,
+                                      mode: 'color',
+                                      keyColorType: inferChromaKeyColorType(e.target.value),
+                                      color: e.target.value,
+                                    },
+                                    'color'
+                                  )
+                                }
+                                className="w-8 h-7 rounded bg-transparent border border-[#2b3954] cursor-pointer"
+                                title="Choose Any Key Color"
+                              />
+                              <input
+                                type="text"
+                                value={ck.color || '#00b140'}
+                                onChange={(e) =>
+                                  patchChroma(
+                                    'Color Hex',
+                                    {
+                                      enabled: true,
+                                      mode: 'color',
+                                      keyColorType: inferChromaKeyColorType(e.target.value),
+                                      color: e.target.value,
+                                    },
+                                    'color'
+                                  )
+                                }
+                                className="w-20 bg-[#070a10] border border-[#283652] rounded px-1.5 py-1 text-[10px] font-mono text-white"
+                              />
+                              {CHROMA_PRESETS.map((p) => (
+                                <button
+                                  key={p.color}
+                                  type="button"
+                                  onClick={() =>
+                                    patchChroma(`Preset ${p.label}`, {
+                                      enabled: true,
+                                      mode: 'color',
+                                      keyColorType: inferChromaKeyColorType(p.color),
+                                      color: p.color,
+                                    })
+                                  }
+                                  style={{ backgroundColor: p.color }}
+                                  className="w-5 h-5 rounded border border-white/40 cursor-pointer"
+                                  title={`Preset: ${p.label}`}
+                                />
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setEyedropperActive((prev) => !prev)}
+                                className={`ml-auto px-2 py-1 rounded text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                  eyedropperActive
+                                    ? 'bg-amber-500 text-black'
+                                    : 'bg-[#172338] hover:bg-[#233452] text-amber-300'
+                                }`}
+                                title="Pick key color directly from preview"
+                              >
+                                <Pipette className="w-3 h-3" />
+                                <span>Pick Color</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* OBS Filter Numeric + Slider Parameters (1-1000 scale) */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-28 text-slate-300 shrink-0">Similarity (1-1000)</span>
+                              <input
+                                type="range"
+                                min={1}
+                                max={1000}
+                                value={Math.round(ck.similarity ?? 400)}
+                                onChange={(e) =>
+                                  patchChroma('Similarity', { similarity: Number(e.target.value) }, 'similarity')
+                                }
+                                className="flex-1 accent-emerald-400"
+                              />
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={Math.round(ck.similarity ?? 400)}
+                                onChange={(e) =>
+                                  patchChroma(
+                                    'Similarity',
+                                    { similarity: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) },
+                                    'similarity'
+                                  )
+                                }
+                                className="w-14 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-28 text-slate-300 shrink-0">Smoothness (1-1000)</span>
+                              <input
+                                type="range"
+                                min={1}
+                                max={1000}
+                                value={Math.round(ck.smoothness ?? 80)}
+                                onChange={(e) =>
+                                  patchChroma('Smoothness', { smoothness: Number(e.target.value) }, 'smoothness')
+                                }
+                                className="flex-1 accent-emerald-400"
+                              />
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={Math.round(ck.smoothness ?? 80)}
+                                onChange={(e) =>
+                                  patchChroma(
+                                    'Smoothness',
+                                    { smoothness: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) },
+                                    'smoothness'
+                                  )
+                                }
+                                className="w-14 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-28 text-slate-300 shrink-0" title="Key Color Spill Reduction (1-1000)">
+                                Spill Red. (1-1000)
+                              </span>
+                              <input
+                                type="range"
+                                min={1}
+                                max={1000}
+                                value={Math.round(ck.spill ?? 100)}
+                                onChange={(e) =>
+                                  patchChroma('Spill Reduction', { spill: Number(e.target.value) }, 'spill')
+                                }
+                                className="flex-1 accent-emerald-400"
+                              />
+                              <input
+                                type="number"
+                                min={1}
+                                max={1000}
+                                value={Math.round(ck.spill ?? 100)}
+                                onChange={(e) =>
+                                  patchChroma(
+                                    'Spill Reduction',
+                                    { spill: Math.max(1, Math.min(1000, Number(e.target.value) || 1)) },
+                                    'spill'
+                                  )
+                                }
+                                className="w-14 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                              />
+                            </div>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="w-20 text-slate-300">Smoothness</span>
-                          <input
-                            type="range"
-                            min={1}
-                            max={50}
-                            value={Math.round(selectedLayer.chromaKey?.smoothness ?? 16)}
-                            onChange={(e) => {
-                              recordChromaSnapshot(selectedLayer, 'Smoothness', 'smoothness');
-                              updateLayer(selectedLayer.id, (prev) => ({
-                                ...prev,
-                                chromaKey: {
-                                  ...DEFAULT_CHROMA_KEY_CONFIG,
-                                  ...(prev.chromaKey || {}),
-                                  smoothness: Number(e.target.value),
-                                },
-                              }));
-                            }}
-                            className="flex-1 accent-emerald-400"
-                          />
-                          <span className="w-7 text-right font-mono text-slate-400">
-                            {Math.round(selectedLayer.chromaKey?.smoothness ?? 16)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleResetChromaField(selectedLayer, 'smoothness')}
-                            className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
-                          >
-                            Reset
-                          </button>
+                      ) : (
+                        <div className="space-y-2 text-[10px]">
+                          <div className="text-slate-300 leading-relaxed">
+                            Crystal-Clear AI Cutout cleanly removes messy rooms or studio backdrops around presenters with sharp contour edges. Capture a clean background frame once for ultra-clean keying.
+                          </div>
+                          <div className="grid grid-cols-[1fr_auto] gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                aiChromaEngine.requestCaptureCleanBackground(`preview:${selectedLayer.id}`);
+                                setAiBgFlash(true);
+                                setTimeout(() => setAiBgFlash(false), 1200);
+                              }}
+                              className="py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+                            >
+                              {aiBgFlash ? '✓ Background Reference Captured' : 'Capture Clean Background Plate'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => aiChromaEngine.clearAiBackground(`preview:${selectedLayer.id}`)}
+                              className="px-2 py-1.5 rounded bg-[#182236] hover:bg-[#23324f] text-slate-300 font-bold cursor-pointer"
+                              title="Reset automatic background model"
+                            >
+                              Re-Auto
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="w-24 text-slate-300">AI Sensitivity</span>
+                            <input
+                              type="range"
+                              min={10}
+                              max={95}
+                              value={Math.round(ck.aiSensitivity ?? 62)}
+                              onChange={(e) =>
+                                patchChroma(
+                                  'AI Sensitivity',
+                                  { mode: 'ai', aiSensitivity: Number(e.target.value) },
+                                  'aiSensitivity'
+                                )
+                              }
+                              className="flex-1 accent-indigo-400"
+                            />
+                            <span className="w-8 text-right font-mono text-slate-300">
+                              {Math.round(ck.aiSensitivity ?? 62)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="w-24 text-slate-300">Edge Sharpness</span>
+                            <input
+                              type="range"
+                              min={5}
+                              max={90}
+                              value={Math.round(ck.aiEdgeFeather ?? 24)}
+                              onChange={(e) =>
+                                patchChroma(
+                                  'Edge Feather',
+                                  { mode: 'ai', aiEdgeFeather: Number(e.target.value) },
+                                  'aiEdgeFeather'
+                                )
+                              }
+                              className="flex-1 accent-indigo-400"
+                            />
+                            <span className="w-8 text-right font-mono text-slate-300">
+                              {Math.round(ck.aiEdgeFeather ?? 24)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="w-20 text-slate-300">Spill Fix</span>
+                      )}
+
+                      {/* Shared OBS Tone & Key Opacity Filter Sliders (Opacity, Contrast, Brightness, Gamma) */}
+                      <div className="pt-1.5 border-t border-[#1e2a40] space-y-1.5 text-[10px]">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-20 text-slate-300 shrink-0">Opacity</span>
                           <input
                             type="range"
                             min={0}
-                            max={100}
-                            value={Math.round(selectedLayer.chromaKey?.spill ?? 38)}
-                            onChange={(e) => {
-                              recordChromaSnapshot(selectedLayer, 'Spill Fix', 'spill');
-                              updateLayer(selectedLayer.id, (prev) => ({
-                                ...prev,
-                                chromaKey: {
-                                  ...DEFAULT_CHROMA_KEY_CONFIG,
-                                  ...(prev.chromaKey || {}),
-                                  spill: Number(e.target.value),
-                                },
-                              }));
-                            }}
-                            className="flex-1 accent-emerald-400"
+                            max={1}
+                            step={0.01}
+                            value={ck.opacity ?? 1}
+                            onChange={(e) =>
+                              patchChroma('Key Opacity', { opacity: Number(e.target.value) }, 'opacity')
+                            }
+                            className="flex-1 accent-sky-400"
                           />
-                          <span className="w-7 text-right font-mono text-slate-400">
-                            {Math.round(selectedLayer.chromaKey?.spill ?? 38)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleResetChromaField(selectedLayer, 'spill')}
-                            className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
-                          >
-                            Reset
-                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={(ck.opacity ?? 1).toFixed(4)}
+                            onChange={(e) =>
+                              patchChroma(
+                                'Key Opacity',
+                                { opacity: Math.max(0, Math.min(1, Number(e.target.value) || 0)) },
+                                'opacity'
+                              )
+                            }
+                            className="w-16 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-20 text-slate-300 shrink-0">Contrast</span>
+                          <input
+                            type="range"
+                            min={-2}
+                            max={2}
+                            step={0.01}
+                            value={ck.contrast ?? 0}
+                            onChange={(e) =>
+                              patchChroma('Contrast', { contrast: Number(e.target.value) }, 'contrast')
+                            }
+                            className="flex-1 accent-sky-400"
+                          />
+                          <input
+                            type="number"
+                            min={-2}
+                            max={2}
+                            step={0.01}
+                            value={(ck.contrast ?? 0).toFixed(4)}
+                            onChange={(e) =>
+                              patchChroma(
+                                'Contrast',
+                                { contrast: Math.max(-2, Math.min(2, Number(e.target.value) || 0)) },
+                                'contrast'
+                              )
+                            }
+                            className="w-16 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-20 text-slate-300 shrink-0">Brightness</span>
+                          <input
+                            type="range"
+                            min={-1}
+                            max={1}
+                            step={0.01}
+                            value={ck.brightness ?? 0}
+                            onChange={(e) =>
+                              patchChroma('Brightness', { brightness: Number(e.target.value) }, 'brightness')
+                            }
+                            className="flex-1 accent-sky-400"
+                          />
+                          <input
+                            type="number"
+                            min={-1}
+                            max={1}
+                            step={0.01}
+                            value={(ck.brightness ?? 0).toFixed(4)}
+                            onChange={(e) =>
+                              patchChroma(
+                                'Brightness',
+                                { brightness: Math.max(-1, Math.min(1, Number(e.target.value) || 0)) },
+                                'brightness'
+                              )
+                            }
+                            className="w-16 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-20 text-slate-300 shrink-0">Gamma</span>
+                          <input
+                            type="range"
+                            min={-1}
+                            max={1}
+                            step={0.01}
+                            value={ck.gamma ?? 0}
+                            onChange={(e) =>
+                              patchChroma('Gamma', { gamma: Number(e.target.value) }, 'gamma')
+                            }
+                            className="flex-1 accent-sky-400"
+                          />
+                          <input
+                            type="number"
+                            min={-1}
+                            max={1}
+                            step={0.01}
+                            value={(ck.gamma ?? 0).toFixed(2)}
+                            onChange={(e) =>
+                              patchChroma(
+                                'Gamma',
+                                { gamma: Math.max(-1, Math.min(1, Number(e.target.value) || 0)) },
+                                'gamma'
+                              )
+                            }
+                            className="w-16 bg-[#070a10] border border-[#283652] rounded px-1 py-0.5 text-right font-mono text-white"
+                          />
                         </div>
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-2 text-[10px]">
-                      <div className="text-slate-300 leading-relaxed">
-                        AI Cutout separates the person/foreground without needing a green screen. For best cutout, step out of frame once and capture the clean background.
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          aiChromaEngine.requestCaptureCleanBackground(`preview:${selectedLayer.id}`);
-                          setAiBgFlash(true);
-                          setTimeout(() => setAiBgFlash(false), 1200);
-                        }}
-                        className="w-full py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
-                      >
-                        {aiBgFlash ? '✓ Background Reference Captured' : 'Capture Clean Background Plate'}
-                      </button>
-                      <div className="flex items-center gap-2">
-                        <span className="w-20 text-slate-300">AI Cutout</span>
-                        <input
-                          type="range"
-                          min={10}
-                          max={95}
-                          value={Math.round(selectedLayer.chromaKey?.aiSensitivity ?? 52)}
-                          onChange={(e) => {
-                            recordChromaSnapshot(selectedLayer, 'AI Cutout', 'aiSensitivity');
-                            updateLayer(selectedLayer.id, (prev) => ({
-                              ...prev,
-                              chromaKey: {
-                                ...DEFAULT_CHROMA_KEY_CONFIG,
-                                ...(prev.chromaKey || {}),
-                                mode: 'ai',
-                                aiSensitivity: Number(e.target.value),
-                              },
-                            }));
-                          }}
-                          className="flex-1 accent-indigo-400"
-                        />
-                        <span className="w-7 text-right font-mono text-slate-400">
-                          {Math.round(selectedLayer.chromaKey?.aiSensitivity ?? 52)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleResetChromaField(selectedLayer, 'aiSensitivity')}
-                          className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
-                        >
-                          Reset
-                        </button>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="w-20 text-slate-300">Edge Softness</span>
-                        <input
-                          type="range"
-                          min={5}
-                          max={90}
-                          value={Math.round(selectedLayer.chromaKey?.aiEdgeFeather ?? 30)}
-                          onChange={(e) => {
-                            recordChromaSnapshot(selectedLayer, 'Edge Softness', 'aiEdgeFeather');
-                            updateLayer(selectedLayer.id, (prev) => ({
-                              ...prev,
-                              chromaKey: {
-                                ...DEFAULT_CHROMA_KEY_CONFIG,
-                                ...(prev.chromaKey || {}),
-                                mode: 'ai',
-                                aiEdgeFeather: Number(e.target.value),
-                              },
-                            }));
-                          }}
-                          className="flex-1 accent-indigo-400"
-                        />
-                        <span className="w-7 text-right font-mono text-slate-400">
-                          {Math.round(selectedLayer.chromaKey?.aiEdgeFeather ?? 30)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleResetChromaField(selectedLayer, 'aiEdgeFeather')}
-                          className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
-                        >
-                          Reset
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
               </>
             )}
           </div>

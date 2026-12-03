@@ -674,15 +674,23 @@ export type LiveOverlayMode =
   | 'clean'
   | 'clean_none';
 
+export type ChromaKeyColorType = 'green' | 'blue' | 'magenta' | 'custom';
+
 export interface ChromaKeyConfig {
   enabled: boolean;
   mode: 'color' | 'ai';
+  keyColorType?: ChromaKeyColorType;
   color: string; // Hex e.g. '#00b140'
-  similarity: number; // 0..100 (default ~38)
-  smoothness: number; // 0..100 (default ~16)
-  spill: number; // 0..100 (default ~38)
-  aiSensitivity?: number; // 0..100 (default ~52)
-  aiEdgeFeather?: number; // 0..100 (default ~30)
+  similarity: number; // OBS scale 1..1000 (default 400)
+  smoothness: number; // OBS scale 1..1000 (default 80)
+  spill: number; // OBS Key Color Spill Reduction 1..1000 (default 100)
+  opacity?: number; // 0.0000..1.0000 (default 1.0)
+  contrast?: number; // -2.0000..2.0000 (default 0.0)
+  brightness?: number; // -1.0000..1.0000 (default 0.0)
+  gamma?: number; // -1.00..1.00 (default 0.0)
+  obsScale?: boolean; // Marks migrated 1..1000 scale configs
+  aiSensitivity?: number; // 0..100 (default 62)
+  aiEdgeFeather?: number; // 0..100 (default 24)
 }
 
 export interface LiveSceneMediaItem {
@@ -886,6 +894,9 @@ export type NewsCardTemplateId =
   | 'news_headline'
   | 'polimer_white'
   | 'polimer_red'
+  | 'video_camera_split_black'
+  | 'camera_video_flash_black'
+  | 'custom_cg'
   | 'sun_split'
   | 'sun_dual_video'
   | 'prime_blue_flash'
@@ -912,6 +923,15 @@ export type NewsCardBgEffect =
   | 'matrix_ticker_bg'
   | 'fire_embers';
 
+export type NewsCardVectorPattern =
+  | 'none'
+  | 'world_dots'
+  | 'radar_rings'
+  | 'cyber_hex'
+  | 'speed_chevrons'
+  | 'circuit_pulse'
+  | 'faceted_crystals';
+
 export type NewsCardTextEffect =
   | 'zoom_pop'
   | 'slide_left'
@@ -928,6 +948,114 @@ export type NewsCardOverlayMode =
   | 'news_card_only'
   | 'with_channel_logo'
   | 'all_overlays';
+
+export type NewsCardCgLayerType =
+  | 'vector_bg'
+  | 'shape'
+  | 'flash_box'
+  | 'text'
+  | 'breaking_headline'
+  | 'image'
+  | 'image_sequence'
+  | 'video'
+  | 'camera'
+  | 'swf_flash'
+  | 'ticker'
+  | 'clock'
+  | 'location'
+  | 'logo';
+
+export type NewsCardCgLayerBinding =
+  | 'none'
+  | 'headline'
+  | 'subHeadline'
+  | 'flash'
+  | 'headerLeft'
+  | 'headerRight'
+  | 'location'
+  | 'reporter'
+  | 'ticker'
+  | 'brandFooter';
+
+export interface NewsCardCgLayer {
+  id: string;
+  name: string;
+  type: NewsCardCgLayerType;
+  x: number; // 0..1920 virtual stage coordinates
+  y: number; // 0..1080
+  w: number;
+  h: number;
+  zIndex: number;
+  visible: boolean;
+  locked?: boolean;
+  opacity?: number; // 0..1
+  flipH?: boolean;
+  flipV?: boolean;
+  // Data binding to live News Card playout input
+  binding?: NewsCardCgLayerBinding;
+  // Text properties
+  text?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  fontBold?: boolean;
+  fontItalic?: boolean;
+  underline?: boolean;
+  textAlign?: 'left' | 'center' | 'right';
+  textCase?: 'original' | 'upper' | 'lower' | 'title';
+  textColor?: string;
+  strokeWidth?: number;
+  strokeColor?: string;
+  shadowEnabled?: boolean;
+  shadowColor?: string;
+  lineHeight?: number;
+  letterSpacing?: number;
+  // Shape / box fill & border
+  shapeKind?: 'rect' | 'rounded' | 'circle' | 'chevron' | 'badge' | 'line';
+  fillColor?: string;
+  fillColor2?: string;
+  fillGradientAngle?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  // Vector background pattern
+  vectorPattern?: NewsCardVectorPattern;
+  vectorAccentColor?: string;
+  // Media URLs (image, image_sequence, video, swf_flash, logo)
+  mediaUrl?: string;
+  serverUrl?: string;
+  fileName?: string;
+  sequenceUrls?: string[];
+  sequenceIntervalMs?: number;
+  mediaFitMode?: 'fill' | 'cover' | 'contain';
+  // Camera layer option
+  useChromaScene?: boolean;
+  // Ticker / scroll / roll options
+  tickerDirection?: 'left' | 'right' | 'up' | 'down';
+  tickerSpeed?: number; // 0.2..15
+  // Clock format
+  clockFormat?: string; // 'hh:mm AM' | 'HH:mm:ss' | 'DD MMM hh:mm'
+  // Animation effects
+  inEffect?: 'none' | 'fade' | 'slide_left' | 'slide_right' | 'slide_up' | 'zoom' | 'flash_pulse';
+  animSpeed?: number; // 0.5..3
+  flashAnimated?: boolean;
+}
+
+export interface NewsCardCustomCgTemplate {
+  id: string;
+  name: string;
+  category?: string;
+  isDefault?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  width: number; // 1920
+  height: number; // 1080
+  backgroundColor: string;
+  backgroundColor2?: string;
+  vectorPattern?: NewsCardVectorPattern;
+  vectorAccentColor?: string;
+  flashPaletteIndex?: number;
+  layers: NewsCardCgLayer[];
+}
 
 export interface NewsCardMediaClip {
   id: string;
@@ -960,6 +1088,8 @@ export interface NewsCardCGStyle {
   showWorldMapDots: boolean;
   bgAlpha: number; // 0..1
   bgEffect?: NewsCardBgEffect;
+  vectorPattern?: NewsCardVectorPattern;
+  flashPaletteIndex?: number;
   glitterIntensity?: number; // 0..100
   textEffect?: NewsCardTextEffect;
   cardBgColor: string;
@@ -967,6 +1097,9 @@ export interface NewsCardCGStyle {
   cardBorderColor: string;
   cardRadius: number;
   cardShadow: boolean;
+  flashBoxText?: string;
+  flashBoxBg?: string;
+  flashBoxColor?: string;
   fontFamily: string;
   fontSize: number;
   fontBold: boolean;
@@ -1018,8 +1151,10 @@ export interface NewsCardItem {
   videoFileName?: string;
   vaultId?: string;
   imageUrl?: string;
+  imageServerUrl?: string;
   imageFileName?: string;
   secondaryMediaUrl?: string;
+  secondaryMediaServerUrl?: string;
   secondaryMediaFileName?: string;
   secondaryMediaType?: 'image' | 'video';
   mediaPlaylist?: NewsCardMediaClip[];
@@ -1027,6 +1162,10 @@ export interface NewsCardItem {
   textSlides?: NewsCardTextSlide[];
   slideIntervalSec?: number;
   cameraDeviceId?: string;
+  cameraEnabled?: boolean; // Enables secondary/simultaneous camera box even alongside video/photo
+  cameraUseChromaScene?: boolean; // Feeds liveSceneCompositor (Chroma Key & CG Studio) into camera box
+  customCgTemplateId?: string;
+  customCgTemplate?: NewsCardCustomCgTemplate | null;
   hlsUrl?: string;
   youtubeUrl?: string;
   youtubeVideoId?: string;

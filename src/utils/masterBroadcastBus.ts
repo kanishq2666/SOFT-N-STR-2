@@ -82,7 +82,10 @@ class MasterBroadcastBus {
       ch.liveInput?.volume ?? 100,
       ch.newsCardPlayout?.active ? 1 : 0,
       activeNewsCard?.id || '',
+      activeNewsCard?.template || '',
       activeNewsCard?.sourceType || '',
+      activeNewsCard?.cameraEnabled ? 1 : 0,
+      activeNewsCard?.cameraUseChromaScene ? 1 : 0,
       activeNewsCard?.videoMuted ? 1 : 0,
       activeNewsCard?.videoVolume ?? 100,
       ch.transmission?.audio?.muted ? 1 : 0,
@@ -236,7 +239,17 @@ class MasterBroadcastBus {
       if (snap.newsCardBgmElement) {
         allowed.add(snap.newsCardBgmElement);
       }
-      if (snap.liveVideoElement && ch.liveInput?.active && !ch.liveInput?.muted) {
+      const usesCardCam =
+        activeCard?.sourceType === 'camera' ||
+        Boolean(activeCard?.cameraEnabled) ||
+        activeCard?.template === 'video_camera_split_black' ||
+        activeCard?.template === 'camera_video_flash_black' ||
+        (activeCard?.template === 'custom_cg' &&
+          Boolean(activeCard?.customCgTemplate?.layers?.some((l) => l.visible !== false && l.type === 'camera')));
+      if (
+        snap.liveVideoElement &&
+        ((ch.liveInput?.active && !ch.liveInput?.muted) || (usesCardCam && !activeCard?.videoMuted))
+      ) {
         allowed.add(snap.liveVideoElement);
       }
       return allowed;
